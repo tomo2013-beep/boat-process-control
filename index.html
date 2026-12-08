@@ -1,0 +1,317 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>競艇・工程実行管理室</title><style>
+:root{color-scheme:light;--ink:#142d38;--muted:#4c6570;--bg:#eef4f5;--line:#ccdbdf;--accent:#0a6b64;--green:#176042;--red:#9c283e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif;line-height:1.55}main{max-width:860px;margin:auto;padding:18px 12px 40px}
+header{border-radius:22px;padding:20px;background:#10343d;color:#fff}header p,h1,p,h2{margin:0}header small{color:#a7efd9;letter-spacing:.08em;font-weight:750}h1{font-size:clamp(1.5rem,4vw,2.3rem);line-height:1.2;padding:.25rem 0 .55rem}h2{font-size:1.1rem;margin-bottom:.5rem}.card{border:1px solid var(--line);background:#fff;padding:16px;border-radius:16px;margin-top:12px;overflow-wrap:anywhere}.eyebrow{color:var(--muted);font-size:.9rem}.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.row>label:has(select){flex:1;min-width:min(100%,240px)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.grid>div{background:#e9f3f4;padding:10px 7px;border-radius:10px}.grid small,.grid strong{display:block}.grid small{font-size:.76rem}.grid strong{font-size:1.25rem}
+button,.file{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;border:1px solid var(--line);padding:7px 12px;color:var(--ink);background:#f5fafb;font:inherit;font-weight:650;cursor:pointer}.primary{color:#fff;background:var(--accent);border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}.file{position:relative}.file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.file:focus-within{outline:3px solid #188175;outline-offset:2px}
+select{display:block;min-height:42px;width:100%;margin:.2rem 0;font:inherit;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+#handoff{display:inline-block;padding:5px 10px;background:#d9eee9;color:#0b4942;border-radius:8px;font-weight:800;margin:8px 0}
+#notice{margin:9px 0 0;color:var(--green)}#notice[data-error=true]{color:var(--red)}.muted{font-size:.88rem;color:var(--muted)}#motorInfo,#sourceInfo,#checks{margin:.4rem 0}
+summary{cursor:pointer;font-weight:720;padding:9px 0}details details{padding:0 8px;border-left:4px solid #82929a;margin:5px 0;background:#f7fafb;border-radius:6px}details[data-state="未実施"]{border-color:#c63748}details[data-state="実施済み"]{border-color:#239369}details[data-state="再調査必要"]{border-color:#bc7700}details[data-state="実施不能"]{border-color:#854798}details[data-state="実施中"]{border-color:#3083aa}
+details p{font-size:.88rem;padding:.25rem 0}[hidden]{display:none!important}footer{font-size:.83rem;color:var(--muted);padding:12px}
+@media(max-width:460px){main{padding:10px 9px 24px}.card{padding:12px}.grid small{font-size:.72rem}.row button,.file{font-size:.9rem}}
+</style></head><body><main>
+<header><small>BOAT PROCESS CONTROL · v0.1.1・検証版</small><h1>競艇・工程実行管理室</h1><p>要約室の作業の抜けを防ぐ。データの監査と専門判断は変えない。</p></header>
+<section class="card" aria-labelledby="raceHead"><span class="eyebrow">対象レース</span><h2 id="raceHead">レース未選択</h2><p id="raceInfo"></p><div id="handoff">未判定</div><div id="metrics" class="grid"></div><p id="counts"></p><p id="checks" class="muted"></p><p id="motorInfo" class="muted"></p><p id="declared" class="muted"></p><p id="sourceInfo" class="muted"></p></section>
+<section class="card"><h2>1. JSONを読み込む</h2><div class="row">
+<label class="file primary">監視室JSON<input type="file" id="watchFile" accept=".json,application/json" aria-label="監視室JSONを選ぶ"></label>
+<label class="file">要約室の実施記録<input type="file" id="recordFile" accept=".json,application/json" aria-label="実施記録JSONを選ぶ"></label></div>
+<div class="row"><label>レース・資料版<select id="raceSelect"></select></label></div><p id="notice" role="status" aria-live="polite"></p></section>
+<section class="card"><h2>2. 未実施・再調査を要約室に返す</h2><p id="needDefs">正式判定には、組み込み済みの承認版を選んでください。</p><div class="row"><button id="taskOut" class="primary" disabled>作業一覧JSONを保存</button><button id="rawOut" disabled>監視室原本を保存</button></div>
+<p class="muted">作業一覧を要約室に渡し、返ってきた実施記録を読み込みます。別チャットには自動送信しません。</p>
+<div id="board"></div></section>
+<section class="card"><details><summary>正式台帳と端末バックアップ</summary><p id="catalogInfo" class="muted"></p><label>台帳版<select id="catalogSelect"></select></label>
+<div class="row"><label class="file">台帳JSON（別版の参照用）<input type="file" id="catalogFile" accept=".json,application/json" aria-label="正式台帳JSONを選ぶ"></label></div>
+<div class="row"><button id="backup" disabled>バックアップを保存</button><label class="file">バックアップを戻す<input type="file" id="backupFile" accept=".json,application/json" aria-label="バックアップJSONを選ぶ"></label></div>
+</details></section><footer><span id="storage">端末保存を確認中</span>。外部送信なし。バックアップと原本には元資料が含まれるため、共有先に注意。</footer>
+</main><script>const BPC=(()=>{
+'use strict';
+const GROUPS={process_28:28,audit_14:14,additional_audit_7:7};
+const ROOM='競艇データ分析・要約室 v2.7', APP='BOAT PROCESS CONTROL｜工程実行管理室', VERSION='0.1.1', CASE='20261208-18-11';
+const WATCH='boat-data-watch-handoff/1.0',CAT='boat-process-control-catalog/1.0', REC='boat-process-control-execution/1.0', OUT='boat-process-control-handoff/1.0',BACK='boat-process-control-backup/1.0';
+const statuses=['未実施','実施中','実施済み','再調査必要','実施不能','対象外'], coverage=['完備','一部不足','未取得'], review=['確認済み','一部確認','参考候補','未確認','矛盾あり','取得不能','対象外','未着手'], time=['締切前利用確認済み','締切前利用未確認','事後検証専用'];
+const venues=['桐生','戸田','江戸川','平和島','多摩川','浜名湖','蒲郡','常滑','津','三国','びわこ','住之江','尼崎','鳴門','丸亀','児島','宮島','徳山','下関','若松','芦屋','福岡','唐津','大村'];
+const list=x=>Array.isArray(x)?x:[], obj=x=>!!x&&typeof x==='object'&&!Array.isArray(x), have=(x,k)=>Object.prototype.hasOwnProperty.call(x,k);
+const words=(x,n=1800)=>typeof x==='string'&&!!x.trim()&&x.length<=n;
+function must(c,message){if(!c)throw Error(message);}
+function canonical(x){return Array.isArray(x)?'['+x.map(canonical).join(',')+']':obj(x)?'{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+canonical(x[k])).join(',')+'}':JSON.stringify(x);}
+const same=(a,b)=>canonical(a)===canonical(b);
+const stamp=x=>{if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?\+09:00$/.test(x))return NaN; const n=Date.parse(x);return Number.isFinite(n)&&new Date(n+32400000).toISOString().slice(0,10)===x.slice(0,10)?n:NaN;};
+const nowJ=()=>new Date(Date.now()+32400000).toISOString().replace('Z','+09:00');
+function race(s){
+ const m=typeof s==='string'&&s.match(/^(20\d\d)(\d\d)(\d\d)-(0[1-9]|1\d|2[0-4])-(0[1-9]|1[0-2])$/);
+ if(!m)return null;const date=m.slice(1,4).join('-'); if(!Number.isFinite(stamp(date+'T00:00:00+09:00')))return null;
+ return {race_id:s,race_date:date,venue:venues[+m[4]-1],venue_code:m[4],race_number:+m[5]};
+}
+function roster(xs){
+ const rs=list(xs).map(x=>({frame:x?.frame,registration_number:String(x?.registration_number??'')})).sort((a,b)=>a.frame-b.frame);
+ must(rs.length===6&&rs.every((r,i)=>r.frame===i+1&&/^\d{4}$/.test(r.registration_number))&&new Set(rs.map(r=>r.registration_number)).size===6,'6艇の登録番号・枠を確認できません。');return rs;
+}
+function https(x){try{const u=new URL(x);return u.protocol==='https:'&&!u.username&&!u.password;}catch{return false}}
+function pointer(doc,path){
+ if(typeof path!=='string'||!path.startsWith('/')||path.length>700)return undefined;
+ let x=doc; for(const raw of path.slice(1).split('/')){const k=raw.replace(/~1/g,'/').replace(/~0/g,'~');if(!x||typeof x!=='object'||!have(x,k))return undefined;x=x[k];}return x;
+}
+function readWatch(d){
+ must(obj(d)&&d.schema===WATCH&&d.data_type==='research','監視室の統合JSONではありません。');
+ const r=race(d.race_id), m=d.race_identity;
+ must(r&&obj(m)&&m.race_id===r.race_id&&m.race_date_jst===r.race_date&&m.venue_code===r.venue_code&&m.race_number===r.race_number,'レースIDと日付・場・Rが一致しません。');
+ must(words(d.app_version,40)&&Number.isFinite(stamp(d.created_at_jst))&&Number.isFinite(stamp(d.audit_at_jst))&&stamp(d.audit_at_jst)>=stamp(d.created_at_jst),'監視室版・作成時刻・監査時刻を確認できません。');
+ must(d.deadline_jst===null||Number.isFinite(stamp(d.deadline_jst))&&d.deadline_jst.slice(0,10)===r.race_date,'締切時刻が対象日に一致しません。');
+ const rs=roster(d.racers);
+ const sections=['research_by_source','reference_only_sources','after_cutoff_sources','timestamp_quarantine'];
+ for(const k of sections){must(obj(d[k]),'監視室JSONの時刻区分がありません。');for(const s of Object.values(d[k]))must(obj(s)&&s.race_id===r.race_id,'別レースの資料が含まれています。');}
+ const h=d.motor_history_coverage;
+ const motor=obj(h)&&[h.confirmed_meetings,h.reference_candidate_meetings,h.missing_meetings].every(x=>Number.isInteger(x)&&x>=0&&x<=18)&&h.expected_meetings===18&&h.confirmed_meetings+h.reference_candidate_meetings+h.missing_meetings===18?{confirmed:h.confirmed_meetings,reference:h.reference_candidate_meetings,missing:h.missing_meetings}:null;
+ return {...r,roster:rs,deadline_jst:d.deadline_jst,version:d.app_version,created_at_jst:d.created_at_jst,audit_at_jst:d.audit_at_jst,
+   post:r.race_id===CASE||d.deadline_jst!==null&&stamp(d.created_at_jst)>=stamp(d.deadline_jst)||Object.keys(d.after_cutoff_sources).length>0,
+   conflict:list(d.issues).some(i=>i?.level==='block'||i?.state==='mismatch'),quarantine:Object.keys(d.timestamp_quarantine).length>0,motor};
+}
+function readCatalog(d){
+ must(obj(d)&&d.schema===CAT&&d.source_room===ROOM&&words(d.catalog_version,100)&&(https(d.source_url)||words(d.source_label,300)),'要約室 v2.7の正式台帳の版・出典が必要です。');
+ must(d.authoritative===true&&words(d.handoff_policy),'正式原本と引き継ぎ基準を確認してください。');
+ for(const [g,n] of Object.entries(GROUPS)){
+  must(Array.isArray(d[g])&&d[g].length===n,g+'の定義は'+n+'件必要です。');
+  must(d[g].every((i,k)=>obj(i)&&i.number===k+1&&['name','run_when','completion_condition'].every(x=>words(i[x]))&&['race','all_six','race_and_all_six','dataset'].includes(i.scope)&&typeof i.allow_not_applicable==='boolean'&&(i.shared_work_key===undefined||words(i.shared_work_key,100))),'項目の番号・実施／完了条件・対象範囲が不足しています。');
+ }return d;
+}
+const refsOk=(refs,watch)=>Array.isArray(refs)&&refs.length>0&&refs.length<=20&&refs.every(r=>obj(r)&&words(r.label,300)&&((https(r.url)&&!have(r,'path'))||(!have(r,'url')&&pointer(watch,r.path)!==undefined&&pointer(watch,r.path)!==null)));
+const targets=(r,i)=>Array.isArray(r.frames)&&r.frames.every((x,j)=>Number.isInteger(x)&&x>=1&&x<=6&&(j===0||r.frames[j-1]<x))&&(['race','dataset'].includes(i.scope)?r.frames.length===0:i.scope==='race_and_all_six'||r.frames.length>0);
+const closed=r=>['実施済み','対象外'].includes(r.status);
+const gapKey=(g,n,f)=>[g,n,f??0].join(':');
+const preRefs=(refs,w)=>refsOk(refs,w)&&refs.every(ref=>!ref.path||ref.path.startsWith('/research_by_source/'));
+const needsDetail=c=>c.adopted_on==='2026-12-08';
+function readRecords(d,c,w,context){
+ must(obj(c)&&obj(w)&&context,'先に正式台帳と監視室JSONを読み込んでください。');
+ const m=readWatch(w);
+ must(obj(d)&&d.schema===REC&&d.data_type==='research'&&d.source_room===ROOM&&d.race_id===m.race_id&&d.catalog_version===c.catalog_version&&d.request_id===context.request_id,'対象レース・正式台帳の版・依頼IDを照合できません。');
+ must(same(roster(d.racers),m.roster)&&d.deadline_jst===m.deadline_jst,'選手番号か締切が監視室JSONと一致しません。');
+ const published=stamp(d.updated_at_jst);must(Number.isFinite(published)&&published<=Date.now()+60000&&published>=stamp(m.created_at_jst),'実施記録の更新時刻を確認できません。');
+ must(Array.isArray(d.records)&&d.records.length<=294&&(d.records.length>0||d.final_decision),'実施記録がありません。');
+ const revisions=new Set();
+ for(const r of d.records){
+  const i=have(GROUPS,r?.group)&&Number.isInteger(r.number)&&c[r.group]?.[r.number-1];
+  must(i&&targets(r,i)&&statuses.includes(r.status)&&coverage.includes(r.data_status)&&review.includes(r.review_status)&&time.includes(r.pre_race_status),'工程番号・対象艇・状態が不正です。');
+  const ts=stamp(r.executed_at_jst);must(Number.isFinite(ts)&&ts<=published&&words(r.action)&&words(r.result)&&refsOk(r.refs,w),'実施内容・結果・参照資料・時刻を確認できません。');
+  const key=[r.group,r.number,r.executed_at_jst,r.frames.join()].join(':');
+  must(!revisions.has(key),'同じ対象・時刻の記録が重複しています。');revisions.add(key);
+  must((r.status!=='対象外'||i.allow_not_applicable)&&(!['実施不能','対象外','再調査必要'].includes(r.status)&&r.data_status==='完備'||words(r.reason)),'対象外・実施不能・不足・再調査には理由が必要です。');
+  if(needsDetail(c)){
+   if(r.review_status==='取得不能')must(r.data_status!=='完備'&&words(r.reason),'取得不能は不足の理由を記録し、完備にはできません。');
+   if(r.review_status==='未着手')must(!closed(r),'未着手の項目を完了できません。');
+   if(r.status==='対象外')must(r.review_status==='対象外'&&words(r.exclusion_scope,300)&&r.pre_race_status!==time[0],'対象外の範囲・理由・根拠を記録してください。');
+   else must(r.review_status!=='対象外','対象外は理由と根拠を付けて記録してください。');
+   if(r.group==='process_28'&&r.number>=21&&r.status==='実施済み')must(stamp(d.data_end_at_jst)<=ts&&stamp(d.data_end_at_jst)>=stamp(m.race_date+'T00:00:00+09:00'),'工程21以降の完了には「データ終了」の時刻が必要です。');
+   if(i.requires_receipt&&r.status==='実施済み')must(obj(r.receipt)&&r.receipt.destination==='予想室'&&stamp(r.receipt.received_at_jst)<=ts&&refsOk(r.receipt.refs,w),'工程28には予想室の受領記録が必要です。');
+   if(i.scope==='dataset'&&closed(r)){
+    const us=r.dataset_units, expected=r.expected_dataset_ids;
+    must(Array.isArray(expected)&&expected.length>0&&expected.length<=500&&new Set(expected).size===expected.length&&expected.every(x=>words(x,140))&&Array.isArray(us)&&us.length===expected.length&&new Set(us.map(u=>u?.id)).size===us.length&&us.every(u=>obj(u)&&expected.includes(u.id)&&['確認済み','一部確認','参考候補','未確認','取得不能','対象外'].includes(u.review_status)&&refsOk(u.refs,w)&&(u.review_status==='確認済み'||words(u.reason))),'元の集計単位を漏れなく列挙し、単位ごとの状態・根拠を記録してください。');
+    if(r.review_status==='確認済み'||r.data_status==='完備')must(us.every(u=>['確認済み','対象外'].includes(u.review_status)),'未確認の集計単位を含む場合、完備・確認済みにはできません。');
+    if(r.status==='対象外')must(us.every(u=>u.review_status==='対象外'),'一部の集計単位だけが対象外です。');
+    if(r.pre_race_status===time[0])must(us.every(u=>u.review_status==='対象外'||preRefs(u.pre_race_refs,w)&&preRefs(u.refs,w)),'集計単位ごとの締切前根拠がありません。');
+   }
+  }
+  if(r.status==='再調査必要')must(words(r.next_action),'再調査の内容が必要です。');
+  if(r.pre_race_status===time[0])must(!m.post&&!m.quarantine&&m.deadline_jst&&ts<stamp(m.deadline_jst)&&refsOk(r.pre_race_refs,w)&&r.pre_race_refs.every(ref=>!ref.path||ref.path.startsWith('/research_by_source/'))&&r.refs.every(ref=>!ref.path||ref.path.startsWith('/research_by_source/')),'締切前利用の根拠が確認できません。');
+ }
+ if(d.final_decision!==undefined){
+  const f=d.final_decision;
+  must(obj(f)&&['正式','条件付き','事後検証','保留'].includes(f.status)&&stamp(f.decided_at_jst)<=published&&words(f.reason)&&refsOk(f.refs,w),'要約室の最終判断または根拠が不正です。');
+  if(f.status==='条件付き'&&needsDetail(c)){
+   const lim=f.limitations;
+   must(!m.post&&!m.quarantine&&m.deadline_jst&&stamp(f.decided_at_jst)<stamp(m.deadline_jst)&&preRefs(f.refs,w),'条件付き引き継ぎに事後・時刻不明の資料は使えません。');
+   must(Array.isArray(lim)&&lim.length>0&&lim.length<=294&&lim.every(x=>obj(x)&&have(GROUPS,x.group)&&Number.isInteger(x.number)&&c[x.group][x.number-1]&&(x.frame===null||Number.isInteger(x.frame)&&x.frame>=1&&x.frame<=6)&&['reason','allowed_scope','prohibited_scope'].every(k=>words(x[k]))&&preRefs(x.refs,w))&&new Set(lim.map(x=>gapKey(x.group,x.number,x.frame))).size===lim.length,'不足項目ごとに、利用可能な範囲・不足理由・使わない範囲・締切前根拠が必要です。');
+  }
+  if(f.status==='正式')must(!m.post&&!m.quarantine&&m.deadline_jst&&stamp(f.decided_at_jst)<stamp(m.deadline_jst)&&f.refs.every(ref=>!ref.path||ref.path.startsWith('/research_by_source/')),'締切前の正式引き継ぎは認められません。');
+ }return d;
+}
+function board(c,m,reports,accepted=false){
+ const wire=Object.fromEntries(Object.keys(GROUPS).map(g=>[g,[]]));const pending=[], unresolved=[], conflicts=[];
+ const packets=list(reports);
+ const endings=packets.map(d=>d.data_end_at_jst).filter(x=>Number.isFinite(stamp(x))).sort((a,b)=>stamp(a)-stamp(b));
+ const data_end_at_jst=endings.at(-1)??null;
+ let lastRecord=-Infinity, lastDecision=-Infinity, fd=[];
+ const claims=new Map();
+ for(const d of packets){
+  for(const r of d.records){const ts=stamp(r.executed_at_jst);lastRecord=Math.max(lastRecord,ts);for(const f of r.frames.length?r.frames:[0]){
+   const key=[r.group,r.number,f].join(':');const old=claims.get(key);
+   if(!old||ts>old.ts)claims.set(key,{ts,rows:[r]});
+   else if(ts===old.ts&&!old.rows.some(x=>same(x,r)))old.rows.push(r);
+  }}
+  if(d.final_decision){const t=stamp(d.final_decision.decided_at_jst);if(t>lastDecision){lastDecision=t;fd=[d.final_decision];} else if(t===lastDecision&&!fd.some(x=>same(x,d.final_decision)))fd.push(d.final_decision);}
+ }
+ for(const g of Object.keys(GROUPS))for(const def of c?.[g]??[]){
+  const targets=['race','dataset'].includes(def.scope)?[0]:def.scope==='race_and_all_six'?[0,1,2,3,4,5,6]:[1,2,3,4,5,6];
+  const records=targets.map(frame=>{
+   const claim=claims.get([g,def.number,frame].join(':'));
+   const base={race_id:m.race_id,group:g,number:def.number,name:def.name,frame:frame||null,scope:def.scope,scope_description:def.scope_description??null,run_when:def.run_when,completion_condition:def.completion_condition,related_work:def.related_work??[],phase_wait:g==='process_28'&&def.number>=21&&!data_end_at_jst?'データ終了待ち':null};
+   if(!claim){pending.push({...base,status:'未実施',reason:'実施記録なし',next_action:def.completion_condition});return {frame:frame||null,status:'未実施',data_status:null,review_status:null,pre_race_status:null,evidence:null};}
+   if(claim.rows.length!==1){conflicts.push({...base,reason:'同時刻の実施記録が矛盾'});pending.push({...base,status:'再調査必要',reason:'同時刻の実施記録が矛盾',next_action:'要約室の最新版で矛盾を解消'});return {frame:frame||null,status:'再調査必要',review_status:'矛盾あり',evidence:null};}
+   const r=claim.rows[0];
+   if(!['実施済み','対象外'].includes(r.status))pending.push({...base,status:r.status,reason:r.reason??r.result,next_action:r.next_action??def.completion_condition});
+   if(r.status!=='対象外'&&(r.data_status!=='完備'||r.review_status!=='確認済み'||r.pre_race_status!==time[0]))unresolved.push({...base,data_status:r.data_status,review_status:r.review_status,pre_race_status:r.pre_race_status,reason:r.reason??r.result});
+   if(r.review_status==='矛盾あり')conflicts.push({...base,reason:r.reason??r.result});
+   return {...r,frame:frame||null,evidence:r.refs};
+  });wire[g].push({number:def.number,name:def.name,complete:records.every(closed),scope:def.scope,scope_description:def.scope_description??null,run_when:def.run_when,completion_condition:def.completion_condition,related_work:def.related_work??[],records});
+ }
+ const tasks=new Map();
+ for(const p of pending){
+  const def=c?.[p.group]?.[p.number-1], key=def?.shared_work_key;
+  const sig=canonical(key?['work',key,p.frame??0,p.status,p.next_action]:['row',p.group,p.number,p.frame??0]);
+  const base=tasks.get(sig)??{race_id:m.race_id,frame:p.frame,status:p.status,next_action:p.next_action,shared_work_key:key??null,items:[]};
+  base.items.push({group:p.group,number:p.number,name:p.name,reason:p.reason,related_work:p.related_work});tasks.set(sig,base);
+ }
+ const work_queue=[...tasks.values()];
+ const records=Object.values(wire).flatMap(xs=>xs.flatMap(x=>x.records));
+ const valid=!!c&&!!accepted, execution=valid&&Object.values(wire).flat().every(x=>x.complete);
+ const applicable=records.filter(r=>r.status!=='対象外');
+ const n=applicable.length, complete=applicable.filter(x=>x.data_status==='完備').length;
+ const full=valid&&n>0&&complete===n, verified=full&&applicable.every(x=>x.review_status==='確認済み');
+ const pre=verified&&!m.post&&!m.quarantine&&!!m.deadline_jst&&applicable.every(x=>x.pre_race_status===time[0]);
+ const decision=fd.length===1&&lastDecision>=lastRecord?fd[0]:null;
+ const conflict=m.conflict||conflicts.length>0||fd.length>1;
+ const formal=execution&&pre&&!conflict&&decision?.status==='正式';
+ const limKeys=new Set(list(decision?.limitations).map(x=>gapKey(x.group,x.number,x.frame)));
+ const conditional=execution&&!m.post&&!m.quarantine&&!!m.deadline_jst&&!conflict&&decision?.status==='条件付き'&&
+  unresolved.length>0&&unresolved.length===limKeys.size&&unresolved.every(x=>x.pre_race_status!==time[2]&&limKeys.has(gapKey(x.group,x.number,x.frame)));
+
+ return {...wire,data_end_at_jst,pending_tasks:pending,work_queue,unresolved_items:unresolved,conflicts,source_conflict:m.conflict,decision_conflict:fd.length>1,execution_complete:execution,data_complete:full,formal_audit_complete:!!formal,pre_race_use_verified:pre&&!conflict,
+  decision,catalog_status:valid?'登録済み':'正式台帳待ち',counts:{data_total:n,data_complete:complete,data_short:applicable.filter(r=>['未取得','一部不足'].includes(r.data_status)).length,data_unknown:applicable.filter(r=>!r.data_status).length},
+  handoff_status:formal?'正式引き継ぎ可':m.post?'事後検証専用':!valid?'正式台帳待ち':conditional?'条件付き（正式ではない）':'正式引き継ぎ未完了'};
+}
+return {GROUPS,ROOM,APP,VERSION,CASE,WATCH,CAT,REC,OUT,BACK,canonical,same,stamp,nowJ,must,readWatch,readCatalog,readRecords,board};
+})();
+</script><script>const BUILTIN_CATALOG={"schema": "boat-process-control-catalog/1.0", "catalog_version": "v1.3-approved-20261208", "source_room": "競艇データ分析・要約室 v2.7", "authoritative": true, "adopted_on": "2026-12-08", "provenance": {"origin": "v2.7 恒久的な統合監査強化指示（2026-11-25）", "criteria": "v2.7 統合監査強化版", "adoption": "正式台帳・未確定部分の採用案 v1.3", "v26": "v2.6正式引き継ぎ書（旧版原本）", "v27": "v2.7正式総まとめ（現行差分）", "authorization": "採用案A〜Hの正式承認（2026-12-08）", "residual": "追加7項目の記録方法・条件付き引き継ぎの2点を正式承認（2026-12-08）"}, "new_audit_items": 0, "data_end_policy": "データ終了は受付終了。可能な工程は先行できるが、前段を省略しない。データ終了後に未実施を抽出し、取得不能も記録する。", "not_applicable_policy": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "case_policy": {"20261208-18-11": "事後検証専用"}, "handoff_policy": "正式＝全調査・監査実施、必須情報の照合、対象外の根拠、締切前利用、要約室の判断。条件付き＝実施可能な作業を全て実施、未着手・矛盾なし、要約室が不足ごとに利用可能範囲・不足理由・禁止範囲を明記。締切前の利用根拠がない資料は事後検証に分離。別レース・推測確定・時点混在は不可。事後検証もレース・利用区分を明示。工程㉘は資料の作成だけでなく引き継ぎ先の受領確認が必要。", "process_28": [{"number": 1, "name": "URL解析", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "公式URL受信後・先行調査", "completion_condition": "開催日・場・R・締切時刻の照合記録", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "現行原本で確認", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": []}, {"number": 2, "name": "出走表確認", "scope": "race_and_all_six", "scope_description": "公式出走表・6艇", "run_when": "公式URL受信後・先行調査", "completion_condition": "公式出走表と6艇の登録番号・基本情報の照合記録", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "現行原本で確認", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["出走表"]}, {"number": 3, "name": "モーター調査", "scope": "all_six", "scope_description": "6艇（個別の詳細範囲は完了条件を参照）", "run_when": "公式URL受信後・先行調査", "completion_condition": "6艇のモーター・ボート調査結果と不足確認", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "現行原本で確認", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["モーター・ボート"]}, {"number": 4, "name": "個人コース別調査", "scope": "all_six", "scope_description": "6艇（個別の詳細範囲は完了条件を参照）", "run_when": "公式URL受信後・先行調査", "completion_condition": "6艇×6コースの成績・母数・期間の監査結果", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["個人コース別"]}, {"number": 5, "name": "過去3節全走調査", "scope": "all_six", "scope_description": "6艇（個別の詳細範囲は完了条件を参照）", "run_when": "公式URL受信後・先行調査", "completion_condition": "18節の対象確認・全走照合・不足記録", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "現行原本で確認", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["過去3節"]}, {"number": 6, "name": "今節成績", "scope": "all_six", "scope_description": "6艇（個別の詳細範囲は完了条件を参照）", "run_when": "公式URL受信後・先行調査", "completion_condition": "6艇の今節全走の取得・照合記録", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "現行原本で確認", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["今節成績"]}, {"number": 7, "name": "開催場特性", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "公式URL受信後・先行調査", "completion_condition": "開催場統計・集計条件の確認記録", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "現行原本で確認", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["水面特性"]}, {"number": 8, "name": "水面図調査", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "公式URL受信後・先行調査", "completion_condition": "水面図・方位・各マークの確認記録", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "現行原本で確認", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["水面特性"]}, {"number": 9, "name": "潮汐調査", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "公式URL受信後・先行調査", "completion_condition": "潮汐・潮流・適用条件の調査記録", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "現行原本で確認", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["潮汐"]}, {"number": 10, "name": "気象調査", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "公式URL受信後・先行調査", "completion_condition": "場内気象・必要な周辺気象の調査記録", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["気象"]}, {"number": 11, "name": "先行データ整理", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "公式URL受信後・先行調査", "completion_condition": "先行資料・出典・不足事項の整理結果", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["整合性"]}, {"number": 12, "name": "画像識別", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "JSON・スクショ・追加資料の受領と統合", "completion_condition": "画像の対象レース・券種・時刻の確認結果", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["オッズ"]}, {"number": 13, "name": "数値読み取り", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "JSON・スクショ・追加資料の受領と統合", "completion_condition": "オッズJSONの読み取り結果", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["オッズ"]}, {"number": 14, "name": "オッズ照合", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "JSON・スクショ・追加資料の受領と統合", "completion_condition": "倍率・組み合わせ・誤読の照合結果", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["オッズ"]}, {"number": 15, "name": "件数監査", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "JSON・スクショ・追加資料の受領と統合", "completion_condition": "4券種185件の件数監査結果", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["オッズ"]}, {"number": 16, "name": "OCR監査", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "JSON・スクショ・追加資料の受領と統合", "completion_condition": "OCR・画像照合状態の確認記録", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["オッズ"]}, {"number": 17, "name": "展示確認", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "JSON・スクショ・追加資料の受領と統合", "completion_condition": "公式直前情報の展示・進入等の確認結果", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["展示"]}, {"number": 18, "name": "気象更新", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "JSON・スクショ・追加資料の受領と統合", "completion_condition": "最新気象への更新・照合記録", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["気象"]}, {"number": 19, "name": "差分統合", "scope": "race", "scope_description": "オッズを含む全調査資料", "run_when": "JSON・スクショ・追加資料の受領と統合", "completion_condition": "差分統合・既存資料保持の記録", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["整合性"]}, {"number": 20, "name": "受信状況報告", "scope": "race", "scope_description": "オッズを含む全調査資料", "run_when": "JSON・スクショ・追加資料の受領と統合", "completion_condition": "全資料の受信状況・不足一覧", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": []}, {"number": 21, "name": "不足監査", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "データ終了後・追加調査・最終監査・引き継ぎ", "completion_condition": "14項目の不足・矛盾の抽出結果", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["整合性"]}, {"number": 22, "name": "最新気象再確認", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "データ終了後・追加調査・最終監査・引き継ぎ", "completion_condition": "最新気象の再確認結果", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["気象"]}, {"number": 23, "name": "不足データ再調査", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "データ終了後・追加調査・最終監査・引き継ぎ", "completion_condition": "不足項目の追加調査結果", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": []}, {"number": 24, "name": "風向最終判定", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "データ終了後・追加調査・最終監査・引き継ぎ", "completion_condition": "水面方位と風向の照合・判定根拠", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["風向"]}, {"number": 25, "name": "オッズ最終監査", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "データ終了後・追加調査・最終監査・引き継ぎ", "completion_condition": "オッズ185件の最終監査結果", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "現行原本で確認", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["オッズ"]}, {"number": 26, "name": "14項目総合監査", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "データ終了後・追加調査・最終監査・引き継ぎ", "completion_condition": "14項目すべての監査結果", "allow_not_applicable": false, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["選手別影響", "整合性"]}, {"number": 27, "name": "引き継ぎ資料作成", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "データ終了後・追加調査・最終監査・引き継ぎ", "completion_condition": "引き継ぎ資料・監査結果の作成記録", "allow_not_applicable": false, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["引き継ぎ"]}, {"number": 28, "name": "予想室へ引き継ぎ", "scope": "race", "scope_description": "工程全体（記録単位。艇別内容は完了条件を参照）", "run_when": "データ終了後・追加調査・最終監査・引き継ぎ", "completion_condition": "引き継ぎ先への受け渡し確認記録", "allow_not_applicable": false, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "ユーザー承認 A", "start": "原本の3段階＋ユーザー承認 C", "completion": "ユーザー承認 D"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["引き継ぎ"], "requires_receipt": true}], "audit_14": [{"number": 1, "name": "出走表", "scope": "race_and_all_six", "scope_description": "共通・6艇", "run_when": "対象資料が揃った部分は先行可。データ終了後は未実施・不足を再確認。", "completion_condition": "公式出走表と6艇の情報が一致", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "v2.6原本の番号と名称をユーザー承認 Bで継承", "scope": "ユーザー承認 B", "completion": "ユーザー承認 E"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["出走表"]}, {"number": 2, "name": "モーター・ボート", "scope": "all_six", "scope_description": "6艇", "run_when": "対象資料が揃った部分は先行可。データ終了後は未実施・不足を再確認。", "completion_condition": "必須統計・直近履歴・整備・母数等を照合", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "v2.6原本の番号と名称をユーザー承認 Bで継承", "scope": "ユーザー承認 B", "completion": "ユーザー承認 E"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["モーター・ボート"]}, {"number": 3, "name": "個人コース別", "scope": "all_six", "scope_description": "6艇×6コース", "run_when": "対象資料が揃った部分は先行可。データ終了後は未実施・不足を再確認。", "completion_condition": "36コースの個別着率・ST・母数・期間を照合", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "v2.6原本の番号と名称をユーザー承認 Bで継承", "scope": "ユーザー承認 B", "completion": "ユーザー承認 E"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["個人コース別"]}, {"number": 4, "name": "過去3節", "scope": "all_six", "scope_description": "6艇×3節", "run_when": "対象資料が揃った部分は先行可。データ終了後は未実施・不足を再確認。", "completion_condition": "18節と全走の必須情報を照合", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "v2.6原本の番号と名称をユーザー承認 Bで継承", "scope": "ユーザー承認 B", "completion": "ユーザー承認 E"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["過去3節"]}, {"number": 5, "name": "今節成績", "scope": "all_six", "scope_description": "6艇", "run_when": "対象資料が揃った部分は先行可。データ終了後は未実施・不足を再確認。", "completion_condition": "対象Rより前の今節全走を照合", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "v2.6原本の番号と名称をユーザー承認 Bで継承", "scope": "ユーザー承認 B", "completion": "ユーザー承認 E"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["今節成績"]}, {"number": 6, "name": "水面特性", "scope": "race", "scope_description": "共通", "run_when": "対象資料が揃った部分は先行可。データ終了後は未実施・不足を再確認。", "completion_condition": "水面図・開催場統計・集計条件を照合", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "v2.6原本の番号と名称をユーザー承認 Bで継承", "scope": "ユーザー承認 B", "completion": "ユーザー承認 E"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["水面特性"]}, {"number": 7, "name": "潮汐", "scope": "race", "scope_description": "共通", "run_when": "対象資料が揃った部分は先行可。データ終了後は未実施・不足を再確認。", "completion_condition": "適用条件・満干潮・潮位・潮流の必要情報を照合", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "v2.6原本の番号と名称をユーザー承認 Bで継承", "scope": "ユーザー承認 B", "completion": "ユーザー承認 E"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["潮汐"]}, {"number": 8, "name": "気象", "scope": "race", "scope_description": "共通", "run_when": "対象資料が揃った部分は先行可。データ終了後は未実施・不足を再確認。", "completion_condition": "観測地点・対象時刻・場内気象等を照合", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "v2.6原本の番号と名称をユーザー承認 Bで継承", "scope": "ユーザー承認 B", "completion": "ユーザー承認 E"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["気象"]}, {"number": 9, "name": "風向", "scope": "race", "scope_description": "共通", "run_when": "対象資料が揃った部分は先行可。データ終了後は未実施・不足を再確認。", "completion_condition": "風向の根拠と水面方位を照合", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "v2.6原本の番号と名称をユーザー承認 Bで継承", "scope": "ユーザー承認 B", "completion": "ユーザー承認 E"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["風向"]}, {"number": 10, "name": "選手別影響", "scope": "all_six", "scope_description": "6艇", "run_when": "対象資料が揃った部分は先行可。データ終了後は未実施・不足を再確認。", "completion_condition": "6艇それぞれについて水面・気象・進入・機力等の影響を根拠付きで整理", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "v2.6原本の番号と名称をユーザー承認 Bで継承", "scope": "ユーザー承認 B", "completion": "ユーザー承認 E"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["選手別影響"]}, {"number": 11, "name": "展示", "scope": "race_and_all_six", "scope_description": "6艇・共通", "run_when": "対象資料が揃った部分は先行可。データ終了後は未実施・不足を再確認。", "completion_condition": "展示タイム・ST・進入・足詳細等を照合", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "v2.6原本の番号と名称をユーザー承認 Bで継承", "scope": "ユーザー承認 B", "completion": "ユーザー承認 E"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["展示"]}, {"number": 12, "name": "オッズ", "scope": "race", "scope_description": "共通・185件", "run_when": "対象資料が揃った部分は先行可。データ終了後は未実施・不足を再確認。", "completion_condition": "185件の組み合わせ・倍率・異常値・照合状態・時刻を確認", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "v2.6原本の番号と名称をユーザー承認 Bで継承", "scope": "ユーザー承認 B", "completion": "ユーザー承認 E"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["オッズ"]}, {"number": 13, "name": "情報の整合性", "scope": "race", "scope_description": "全体", "run_when": "対象資料が揃った部分は先行可。データ終了後は未実施・不足を再確認。", "completion_condition": "レースID・選手・出典・時刻・矛盾を照合", "allow_not_applicable": false, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "v2.6原本の番号と名称をユーザー承認 Bで継承", "scope": "ユーザー承認 B", "completion": "ユーザー承認 E"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["整合性"]}, {"number": 14, "name": "引き継ぎ", "scope": "race", "scope_description": "全体", "run_when": "対象資料が揃った部分は先行可。データ終了後は未実施・不足を再確認。", "completion_condition": "必須資料・監査結果・不足・利用区分の収録を確認", "allow_not_applicable": false, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_and_name": "v2.6原本の番号と名称をユーザー承認 Bで継承", "scope": "ユーザー承認 B", "completion": "ユーザー承認 E"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["引き継ぎ"]}], "additional_audit_7": [{"number": 1, "name": "6選手の個人コース別1着・2着・3着成績", "scope": "all_six", "scope_description": "艇別（6艇）", "run_when": "資料が届いたら確認を開始。「データ終了」時に不足を再調査。", "completion_condition": "6選手×6コースの1着・2着・3着率、回数、ST、集計母数・期間。必須内容を根拠付きで照合。取得不能は調査した出典と理由を記録し、確認済みにしない。", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_name_and_required_content": "追加7項目の指示原文と採用記録（2026-11-25適用）", "operational_attributes": "ユーザー承認：残り2点の案①"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["個人コース別"]}, {"number": 2, "name": "過去3節全走の実進入・ST・着順", "scope": "all_six", "scope_description": "艇別（6艇）", "run_when": "資料が届いたら確認を開始。「データ終了」時に不足を再調査。", "completion_condition": "最新18節の確定、枠番・実進入・ST・着順・事故情報。必須内容を根拠付きで照合。取得不能は調査した出典と理由を記録し、確認済みにしない。", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_name_and_required_content": "追加7項目の指示原文と採用記録（2026-11-25適用）", "operational_attributes": "ユーザー承認：残り2点の案①"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["過去3節"]}, {"number": 3, "name": "モーター直近3節の展示・整備・機力履歴", "scope": "all_six", "scope_description": "艇別（6艇）", "run_when": "資料が届いたら確認を開始。「データ終了」時に不足を再調査。", "completion_condition": "直近18節の個別展示・整備・部品交換・機力履歴。必須内容を根拠付きで照合。取得不能は調査した出典と理由を記録し、確認済みにしない。", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_name_and_required_content": "追加7項目の指示原文と採用記録（2026-11-25適用）", "operational_attributes": "ユーザー承認：残り2点の案①"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["モーター・ボート"]}, {"number": 4, "name": "今節全走と当日直前の展示・気象", "scope": "race_and_all_six", "scope_description": "艇別（6艇）＋場内共通", "run_when": "資料が届いたら確認を開始。「データ終了」時に不足を再調査。", "completion_condition": "今節全走、展示進入、展示ST、気象、安定板。必須内容を根拠付きで照合。取得不能は調査した出典と理由を記録し、確認済みにしない。", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_name_and_required_content": "追加7項目の指示原文と採用記録（2026-11-25適用）", "operational_attributes": "ユーザー承認：残り2点の案①"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["今節成績", "気象", "展示"]}, {"number": 5, "name": "周回・回り足・直線タイム", "scope": "all_six", "scope_description": "艇別（6艇）", "run_when": "資料が届いたら確認を開始。「データ終了」時に不足を再調査。", "completion_condition": "周回・回り足・直線・展示タイム。必須内容を根拠付きで照合。取得不能は調査した出典と理由を記録し、確認済みにしない。", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_name_and_required_content": "追加7項目の指示原文と採用記録（2026-11-25適用）", "operational_attributes": "ユーザー承認：残り2点の案①"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["展示"]}, {"number": 6, "name": "オッズ185件の欠損・重複・異常値・照合状態", "scope": "race", "scope_description": "レース共通", "run_when": "資料が届いたら確認を開始。「データ終了」時に不足を再調査。", "completion_condition": "全185件の欠損・重複・異常値・画像照合状態・取得時刻。必須内容を根拠付きで照合。取得不能は調査した出典と理由を記録し、確認済みにしない。", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_name_and_required_content": "追加7項目の指示原文と採用記録（2026-11-25適用）", "operational_attributes": "ユーザー承認：残り2点の案①"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["オッズ"]}, {"number": 7, "name": "選手別・着順別の判断に必要な数値の集計母数", "scope": "dataset", "scope_description": "元の集計単位（要約室が範囲を列挙）", "run_when": "資料が届いたら確認を開始。「データ終了」時に不足を再調査。", "completion_condition": "選手別・コース別・着順別の評価に必要な母数・集計期間。必須内容を根拠付きで照合。取得不能は調査した出典と理由を記録し、確認済みにしない。", "allow_not_applicable": true, "not_applicable_condition": "該当しない部分に限り、対象範囲・理由・根拠を記録。未調査、資料の欠如、取得不能だけでは対象外にしない。", "definition_provenance": {"number_name_and_required_content": "追加7項目の指示原文と採用記録（2026-11-25適用）", "operational_attributes": "ユーザー承認：残り2点の案①"}, "evidence_required": "実施内容・結果・出典または監視室JSON内の参照位置・実施時刻。不足は理由も記録。", "related_work": ["個人コース別", "集計母数"]}], "shared_work_map": [{"label": "出走表", "process_28": [2], "audit_14": [1], "additional_audit_7": []}, {"label": "モーター・ボート", "process_28": [3], "audit_14": [2], "additional_audit_7": [3]}, {"label": "個人コース別", "process_28": [4], "audit_14": [3], "additional_audit_7": [1, 7]}, {"label": "過去3節", "process_28": [5], "audit_14": [4], "additional_audit_7": [2]}, {"label": "今節成績", "process_28": [6], "audit_14": [5], "additional_audit_7": [4]}, {"label": "水面特性", "process_28": [7, 8], "audit_14": [6], "additional_audit_7": []}, {"label": "潮汐", "process_28": [9], "audit_14": [7], "additional_audit_7": []}, {"label": "気象", "process_28": [10, 18, 22], "audit_14": [8], "additional_audit_7": [4]}, {"label": "風向", "process_28": [24], "audit_14": [9], "additional_audit_7": []}, {"label": "選手別影響", "process_28": [26], "audit_14": [10], "additional_audit_7": []}, {"label": "展示", "process_28": [17], "audit_14": [11], "additional_audit_7": [4, 5]}, {"label": "オッズ", "process_28": [12, 13, 14, 15, 16, 25], "audit_14": [12], "additional_audit_7": [6]}, {"label": "集計母数", "process_28": [], "audit_14": [], "additional_audit_7": [7], "related": "集計母数が必要な関連調査工程・監査項目を参照"}, {"label": "整合性", "process_28": [11, 19, 21, 26], "audit_14": [13], "additional_audit_7": []}, {"label": "引き継ぎ", "process_28": [27, 28], "audit_14": [14], "additional_audit_7": []}], "handoff_provenance": "ユーザー承認 H・残り2点の案②", "source_label": "競艇データ分析・要約室 v2.7／正式台帳採用案 v1.3・承認済み"};</script><script>(()=>{
+'use strict';
+const P=BPC,$=s=>document.getElementById(s),labels={process_28:'28工程',audit_14:'14項目監査',additional_audit_7:'追加7項目'};
+const elt=(tag,t)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=t;return e;};
+const TO='競艇データ分析・要約室',watchDocuments=new Map(), catalogs=new Map(), packets=new Map();
+let active=null, cat=null, page=null, busy=false, db=null, seq=0;
+const lock=()=>{for(const id of ['watchFile','catalogFile','recordFile','backupFile'])$(id).disabled=busy;};
+const note=(s,error=false)=>{$('notice').textContent=s;$('notice').dataset.error=String(error);};
+const parse=s=>JSON.parse(s.replace(/^\uFEFF/,''));
+const dig=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,'0')).join('');
+const uid=doc=>dig(P.canonical(doc));
+function openStore(){return new Promise((yes,no)=>{if(!window.indexedDB){no(Error('端末保存を利用できません'));return;}const r=indexedDB.open('boat-process-control-v010',1);r.onupgradeneeded=()=>r.result.createObjectStore('entries',{keyPath:'key'});r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error);});}
+function readStore(db){return new Promise((yes,no)=>{const r=db.transaction('entries').objectStore('entries').getAll();r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error);});}
+async function keep(ls){
+ if(!db||!ls.length)return;
+ await new Promise((yes,no)=>{const tx=db.transaction('entries','readwrite');tx.oncomplete=()=>yes();tx.onabort=()=>no(tx.error??Error('端末保存に失敗しました。'));for(const x of ls)tx.objectStore('entries').put(x);});
+}
+function writeDownload(name,data){const json=typeof data==='string'?data:JSON.stringify(data,null,2);const link=elt('a');const u=URL.createObjectURL(new Blob([json],{type:'application/json;charset=utf-8'}));link.href=u;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(u),1500);}
+function stampCard(m){return m.created_at_jst.replace('T',' ').slice(0,19);}
+async function register(entries,{restore=false,replay=false}={}){
+ const w=new Map(watchDocuments),c=new Map(catalogs),p=new Map(packets), commits=[];let aw=active,ac=cat;
+ const seen=new Set([...w.keys(),...c.keys(),...p.keys()]);
+ for(const base of [...entries].sort((a,b)=>['watch','catalog','record'].indexOf(a.kind)-['watch','catalog','record'].indexOf(b.kind))){
+  P.must(['watch','catalog','record'].includes(base.kind)&&typeof base.raw==='string'&&base.raw.length<=12000000,'バックアップの内容を確認できません。');
+  const doc=parse(base.raw),hash=await uid(doc),k=base.kind+':'+hash;
+  if(seen.has(k)){if(!restore&&base.kind==='watch')aw=k;if(!restore&&base.kind==='catalog')ac=k;continue;}
+  const x={key:k,kind:base.kind,name:String(base.name??'').slice(0,160),raw:base.raw,accepted:false};
+  if(base.kind==='watch'){
+   const meta=P.readWatch(doc);
+   for(const q of w.values())P.must(q.meta.race_id!==meta.race_id||P.same(q.meta.roster,meta.roster),'同じレースIDに異なる選手番号があるため登録しません。');
+   w.set(k,{...x,doc,meta});aw=k;
+  }else if(base.kind==='catalog'){
+   P.readCatalog(doc);
+   for(const q of c.values())P.must(q.doc.catalog_version!==doc.catalog_version,'同じ版番号の異なる正式台帳は登録できません。');
+   x.accepted=P.same(doc,BUILTIN_CATALOG);c.set(k,{...x,doc});ac=k;
+  }else{
+   let w0=w.get(base.watch_key),c0=c.get(base.catalog_key);
+   P.must(w0&&c0,'受信元の監視室JSONまたは正式台帳がありません。');
+   const request_id=await dig(w0.key+'|'+c0.key);
+   P.readRecords(doc,c0.doc,w0.doc,{request_id});
+   x.watch_key=w0.key;x.catalog_key=c0.key;p.set(k,{...x,doc});
+  }
+  seen.add(k);commits.push(x);
+ }
+ if(!replay)await keep(commits);
+ watchDocuments.clear();for(const v of w)watchDocuments.set(...v);
+ catalogs.clear();for(const v of c)catalogs.set(...v);
+ packets.clear();for(const v of p)packets.set(...v);
+ active=aw;cat=ac;return commits.length;
+}
+async function render(){
+ const token=++seq; page=null; $('taskOut').disabled=true; $('rawOut').disabled=true;
+ const w=watchDocuments.get(active),c=catalogs.get(cat),m=w?.meta;
+ $('raceSelect').replaceChildren(...[...watchDocuments.values()].map(x=>{const e=elt('option',x.meta.venue+x.meta.race_number+'R · '+stampCard(x.meta));e.value=x.key;return e;}));
+ $('catalogSelect').replaceChildren(...[...catalogs.values()].map(x=>{const e=elt('option',x.doc.catalog_version+(x.accepted?'（承認済み）':'（要確認）'));e.value=x.key;return e;}));
+ if(w)$('raceSelect').value=w.key;if(c)$('catalogSelect').value=c.key;
+ $('catalogInfo').textContent=c?c.doc.source_room+' ／ '+c.doc.catalog_version:'正式台帳はまだ登録されていません。推測で項目を補いません。';
+ $('raceHead').textContent=m?m.venue+' '+m.race_number+'R ／ '+m.race_date:'レース未選択';
+ $('raceInfo').textContent=m?m.race_id+' ｜ 締切 '+(m.deadline_jst?.slice(11,16)??'未確認')+' JST ｜ 監視室 v'+m.version+' ｜ 作成 '+stampCard(m)+' JST':'対象レースの監視室JSONを読み込むと表示されます。';
+ $('motorInfo').textContent=m?.motor?'監視室のモーター資料：確定 '+m.motor.confirmed+'/18節 ／ 参考 '+m.motor.reference+'/18節 ／ 未収録 '+m.motor.missing+'節。作業の実施判定とは別です。':m?'この監視室JSONには履歴の集計欄がありません。旧版の「0」を未取得扱いしません。':'資料を読み込むまで集計しません。';
+ $('sourceInfo').textContent=m?'監視室の資料区分：'+Object.entries(w.doc.source_status??{}).map(([k,v])=>({athlete:'選手',motor:'モーター',past_three:'過去3節',weather:'気象',odds:'オッズ',exhibition:'展示'}[k]??k)+' '+({after_cutoff:'締切後',missing:'未受信',reported_predeadline:'締切前と申告',included_in_athlete:'選手資料に同梱',time_unknown:'時刻未確認'}[v]??String(v))).join(' ／ '):'';
+ const source=(name)=>['research_by_source','reference_only_sources','after_cutoff_sources','timestamp_quarantine'].map(k=>w?.doc[k]?.[name]).find(Boolean);
+ const runs=source('athlete')?.current_session?.data?.session_audit?.earlier, odds=source('odds');
+ $('declared').textContent=m?[
+  Number.isInteger(runs)&&runs>=0?'今節：資料の申告 '+runs+'走（要約室の照合記録とは別）':'今節：申告走数なし',
+  Number.isInteger(odds?.summary?.filled)&&odds.summary.filled>=0?'オッズ：資料の申告 '+odds.summary.filled+'件（元画像・撮影時刻の独立照合とは別）':'オッズ：申告件数なし',
+  w.doc.source_status?.exhibition==='missing'?'展示：監視室に専用資料未受信。公式の艇番画像照合は要約室の実施記録で確認。':'展示進入：収録有無と公式照合を分けて記録。'
+ ].join(' ／ '):'';
+ if(m&&w.key===active&&cat===c?.key){const rs=[...packets.values()].filter(x=>x.watch_key===active&&x.catalog_key===cat);const request_id=c?await dig(w.key+'|'+c.key):null;if(token!==seq)return;page={w,c,rs,m,request_id,report:P.board(c?.doc,m,rs.map(x=>x.doc),c?.accepted===true)};}else page=null;
+ if(!w||cat!==c?.key){page=w?{w,c:null,rs:[],m,request_id:null,report:P.board(null,m,[],false)}:null;}
+ const report=page?.report;
+ $('handoff').textContent=report?.handoff_status??'未判定';
+ $('metrics').replaceChildren(...Object.entries(labels).map(([g,label])=>{const e=elt('div');const n=report?.[g]?.filter(x=>x.complete).length;e.append(elt('small',label),elt('strong',c?.accepted?n+'/'+P.GROUPS[g]:'— / '+P.GROUPS[g]));return e;}));
+ $('counts').textContent=!report||!c?.accepted?'実施率・データ充足率：正式台帳待ち':[
+ '未実施 '+report.pending_tasks.filter(x=>x.status==='未実施').length+'件','再調査 '+report.pending_tasks.filter(x=>x.status==='再調査必要').length+'件','データ不足 '+report.counts.data_short+'件','データ状態未判定 '+report.counts.data_unknown+'件','データ充足 '+report.counts.data_complete+'/'+report.counts.data_total+'対象'].join(' ／ ');
+ $('checks').textContent=report&&c?.accepted?[
+ '全工程実施：'+(report.execution_complete?'完了':'未完了'),'データ完備：'+(report.data_complete?'はい':'いいえ'),'矛盾：'+(report.source_conflict||report.decision_conflict||report.conflicts.length?'あり':'記録上なし'),'締切前利用：'+(report.pre_race_use_verified?'確認済み':'未確認'),'要約室の判断：'+(report.decision?.status??'未受領／再判断待ち')].join(' ｜ '):'資料の収録だけでは工程を完了しません。';
+ const sections=Object.entries(labels).flatMap(([g,label])=>{
+  if(!c?.accepted||!report)return [];
+  const group=elt('details');group.open=true;group.append(elt('summary',label));
+  for(const i of report[g]){
+   const d=elt('details'),state=i.complete?'実施済み':i.records.some(r=>r.status==='再調査必要')?'再調査必要':i.records.some(r=>r.status==='実施不能')?'実施不能':i.records.some(r=>r.status==='実施中')?'実施中':'未実施';d.dataset.state=state;
+   d.append(elt('summary',i.number+'. '+i.name+'　'+(i.records.every(x=>x.status==='対象外')?'対象外':state)));
+   d.append(elt('p',[i.scope_description,i.run_when,i.completion_condition].filter(Boolean).join(' ／ ')));
+   if(i.related_work.length)d.append(elt('small','根拠を共有できる作業：'+i.related_work.join('、')+'（各項目の条件は個別に確認）'));
+   for(const r of i.records){const xx=elt('p');xx.textContent=[r.frame?r.frame+'号艇':i.scope==='dataset'?'元の集計単位':'共通',r.status,r.data_status??'収録未判定',r.review_status??'照合未判定',r.pre_race_status??'時点未判定',r.action,r.result,r.reason,r.next_action,r.executed_at_jst,r.receipt?'予想室受領 '+r.receipt.received_at_jst:null].filter(Boolean).join(' ／ ');d.append(xx);
+    if(r.evidence){const a=elt('ul');for(const e of r.evidence)a.append(elt('li',e.label+'：'+(e.url??e.path)));d.append(a);} }
+   group.append(d);
+  }return [group];
+ });
+ $('board').replaceChildren(...sections);$('board').hidden=!sections.length;
+ $('taskOut').disabled=!page||!c?.accepted;$('needDefs').hidden=!!c?.accepted;
+ $('backup').disabled=!watchDocuments.size&&!catalogs.size; $('rawOut').disabled=!w;lock();
+}
+function taskFile(){
+ const {m,w,c,report,request_id,rs}=page;const at=P.nowJ();
+ return {schema:P.OUT,schema_version:'1.0',app_version:P.VERSION,data_type:'research',source_room:P.APP,destination_room:TO,created_at_jst:at,updated_at_jst:at,
+  race_id:m.race_id,race_date:m.race_date,venue:m.venue,venue_code:m.venue_code,race_number:m.race_number,deadline_jst:m.deadline_jst,racers:m.roster,
+  information_retrieved_at_jst:null,watch_snapshot:{sha256:w.key.split(':')[1],file_name:w.name,version:m.version,created_at_jst:m.created_at_jst,audit_at_jst:m.audit_at_jst,source_inventory:w.doc.source_inventory??{}},
+  catalog_version:c.doc.catalog_version,shared_work_map:c.doc.shared_work_map??[],handoff_policy:c.doc.handoff_policy,data_end_policy:c.doc.data_end_policy??null,catalog_source:c.doc.source_url??c.doc.source_label,request_id,execution_evidence:rs.flatMap(x=>x.doc.records),...report,handling:m.post?'post_race_reference_only':'process_management_only'};
+}
+async function loadFile(input,kind){
+ if(busy)return;const f=input.files[0];input.value='';if(!f)return;busy=true;lock();
+ try{
+  P.must(f.size<=20000000,'20 MB以下のJSONを選んでください。');
+  const raw=await f.text();
+  const pack=kind==='backup'?parse(raw):null;
+  if(pack)P.must(pack.schema===P.BACK&&Array.isArray(pack.entries)&&pack.entries.length<=500,'工程管理バックアップではありません。');
+  if(kind==='record')P.must(page?.c?.accepted,'要約室の正式台帳を確認・登録してください。');
+  const rows=pack?pack.entries:[{raw,name:f.name,kind,watch_key:active,catalog_key:cat}];
+  const n=await register(rows,{restore:!!pack});await render();
+  note((n?n+'件を登録しました。':'受信済みです。重複登録しません。')+(kind==='catalog'&&!catalogs.get(cat)?.accepted?' この版は参照専用です。正式判定には組み込み済みの承認版を選んでください。':'')+(!db?' この環境では未保存です。バックアップを保存してください。':''));
+ }catch(e){note(e.message,true);}finally{busy=false;lock();}
+}
+$('watchFile').onchange=function(){return loadFile(this,'watch');};$('catalogFile').onchange=function(){return loadFile(this,'catalog');};
+$('recordFile').onchange=function(){return loadFile(this,'record');};$('backupFile').onchange=function(){return loadFile(this,'backup');};
+$('raceSelect').onchange=()=>{active=$('raceSelect').value;render().catch(e=>note(e.message,true));};
+$('catalogSelect').onchange=()=>{cat=$('catalogSelect').value;render().catch(e=>note(e.message,true));};
+$('taskOut').onclick=()=>{if(page?.c?.accepted)writeDownload('process_control_'+page.m.race_id+'.json',taskFile());};
+$('rawOut').onclick=()=>{if(page)writeDownload(page.w.name||'watch_original.json',page.w.raw);};
+$('backup').onclick=()=>{const entries=[...watchDocuments.values(),...catalogs.values(),...packets.values()].map(({doc,meta,...x})=>x);writeDownload('boat_process_control_backup.json',{schema:P.BACK,entries});};
+window.BPCUIReady=(async()=>{
+ try{db=await openStore();let all=await readStore(db);if(all.length)await register(all,{restore:true,replay:true});$('storage').textContent='端末保存オン';}
+ catch(e){db=null;$('storage').textContent='端末保存なし';note('保存領域を利用できません。バックアップで控えを残してください。',true);}
+ // This version ships with the specifically approved registry. Other imports retain the legacy review control.
+ const raw=JSON.stringify(BUILTIN_CATALOG);
+ await register([{kind:'catalog',raw,name:'正式台帳.json',accepted:true}],{replay:true,restore:true});
+ const official='catalog:'+await uid(BUILTIN_CATALOG);
+ catalogs.get(official).accepted=true;cat=official;await render();
+})();
+})();
+</script></body></html>

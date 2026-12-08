@@ -19,16 +19,17 @@ details p{font-size:.88rem;padding:.25rem 0}[hidden]{display:none!important}foot
 #handoffHelp{margin:.65rem 0}#handoffHelp textarea{display:block;width:100%;min-height:9rem;margin:.4rem 0;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:max(16px,1em);color:var(--ink);background:#f7fafb}#copyStatus{margin-top:4px}
 @media(max-width:460px){main{padding:10px 9px 24px}.card{padding:12px}.grid small{font-size:.72rem}.row button,.file{font-size:.9rem}}
 </style></head><body><main>
-<header><small>BOAT PROCESS CONTROL · v0.1.5・検証版</small><h1>競艇・工程実行管理室</h1><p>要約室の作業の抜けを防ぐ。データの監査と専門判断は変えない。</p></header>
+<header><small>BOAT PROCESS CONTROL · v0.1.6・検証版</small><h1>競艇・工程実行管理室</h1><p>要約室の作業の抜けを防ぐ。データの監査と専門判断は変えない。</p></header>
 <section class="card" aria-labelledby="raceHead"><span class="eyebrow">対象レース</span><h2 id="raceHead">レース未選択</h2><p id="raceInfo"></p><div id="handoff">未判定</div><div id="metrics" class="grid"></div><p id="counts"></p><p id="checks" class="muted"></p><p id="motorInfo" class="muted"></p><p id="declared" class="muted"></p><p id="sourceInfo" class="muted"></p></section>
 <section class="card"><h2>1. JSONを読み込む</h2><div class="row">
 <label class="file primary">監視室JSON<input type="file" id="watchFile" accept=".json,application/json" aria-label="監視室JSONを選ぶ"></label>
 <label class="file">要約室の実施記録<input type="file" id="recordFile" accept=".json,application/json" aria-label="実施記録JSONを選ぶ"></label></div>
 <div class="row"><label>レース・資料版<select id="raceSelect"></select></label></div><p id="notice" role="status" aria-live="polite"></p></section>
-<section class="card"><h2>2. 未実施・再調査を要約室に返す</h2><p id="needDefs">正式判定には、組み込み済みの承認版を選んでください。</p><div class="row"><button id="taskOut" class="primary" disabled>作業一覧JSONを保存</button><button id="rawOut" disabled>監視室原本を保存</button></div>
-<p class="muted">作業一覧を要約室に渡し、返ってきた実施記録を読み込みます。別チャットには自動送信しません。</p>
+<section class="card"><h2>2. 未実施・再調査を要約室に返す</h2><p id="needDefs">正式判定には、組み込み済みの承認版を選んでください。</p><div class="row"><button id="bundleOut" class="primary" disabled>要約室用JSONをまとめて保存</button></div>
+<details><summary>2つのJSONを個別に保存する</summary><div class="row"><button id="taskOut" disabled>作業一覧JSONを保存</button><button id="rawOut" disabled>監視室原本を保存</button></div></details>
+<p class="muted">要約室から返ってきた実施記録JSONを、この画面で読み込みます。別チャットへの自動送信はありません。</p>
 <div id="handoffHelp" hidden>
-<p class="muted">要約室には「監視室原本」と「作業一覧」のJSONを1つずつ添付します。</p>
+<p class="muted">まとめて保存したJSONを要約室に1つ添付します。個別に保存した場合だけ2つ添付します。</p>
 <details id="handoffDraft"><summary>要約室に渡す文面</summary>
 <textarea id="handoffText" readonly aria-label="要約室への依頼文"></textarea>
 <button id="copyHandoff" type="button">依頼文をコピー</button><p id="copyStatus" class="muted" role="status"></p>
@@ -42,7 +43,7 @@ details p{font-size:.88rem;padding:.25rem 0}[hidden]{display:none!important}foot
 </main><script>const BPC=(()=>{
 'use strict';
 const GROUPS={process_28:28,audit_14:14,additional_audit_7:7};
-const ROOM='競艇データ分析・要約室 v2.7', APP='BOAT PROCESS CONTROL｜工程実行管理室', VERSION='0.1.5', CASE='20261208-18-11';
+const ROOM='競艇データ分析・要約室 v2.7', APP='BOAT PROCESS CONTROL｜工程実行管理室', VERSION='0.1.6', CASE='20261208-18-11';
 const WATCH='boat-data-watch-handoff/1.0',CAT='boat-process-control-catalog/1.0', REC='boat-process-control-execution/1.0', OUT='boat-process-control-handoff/1.0',BACK='boat-process-control-backup/1.0';
 const statuses=['未実施','実施中','実施済み','再調査必要','実施不能','対象外'], coverage=['完備','一部不足','未取得'], review=['確認済み','一部確認','参考候補','未確認','矛盾あり','取得不能','対象外','未着手'], time=['締切前利用確認済み','締切前利用未確認','事後検証専用'];
 const venues=['桐生','戸田','江戸川','平和島','多摩川','浜名湖','蒲郡','常滑','津','三国','びわこ','住之江','尼崎','鳴門','丸亀','児島','宮島','徳山','下関','若松','芦屋','福岡','唐津','大村'];
@@ -342,7 +343,8 @@ function renderHandoff(){
  const {m,rs,report}=page;
  field.value=[
   '【工程実行管理室 → 要約室】'+m.venue+m.race_number+'R（'+m.race_id+'）',
-  '添付：監視室の統合JSON（原本）と、作業一覧JSON（process_control_'+m.race_id+'.json）。',
+  '添付：要約室用JSON（process_control_bundle_'+m.race_id+'.json）を1つ。個別保存の場合は、監視室の統合JSON（原本）と作業一覧JSONの2つです。',
+  'まとめたJSONの場合、watch_original.json_text をJSONとして読み、worklist を作業一覧として参照してください。',
   rs.length&&report.pending_tasks.length===0
    ? '作業一覧に残っているデータ不足・矛盾と、引き継ぎ可否を確認してください。完了済み工程は再実施しなくて大丈夫です。'
    : rs.length
@@ -358,7 +360,7 @@ async function copyHandoff(){
  if(!value||$('handoffHelp').hidden)return;
  try{
   await navigator.clipboard.writeText(value);
-  if(field.value===value)msg.textContent='コピーしました。要約室に貼り付けて、JSONを2つ添付してください。';
+  if(field.value===value)msg.textContent='コピーしました。要約室に貼り付けて、保存したJSONを添付してください。';
  }catch{
   if(field.value!==value)return;
   field.focus();field.select();field.setSelectionRange(0,value.length);
@@ -366,7 +368,7 @@ async function copyHandoff(){
  }
 }
 async function render(){
- const token=++seq; page=null; $('taskOut').disabled=true; $('rawOut').disabled=true;
+ const token=++seq; page=null; $('bundleOut').disabled=true;$('taskOut').disabled=true; $('rawOut').disabled=true;
  const w=watchDocuments.get(active),c=catalogs.get(cat),m=w?.meta;
  $('raceSelect').replaceChildren(...[...watchDocuments.values()].map(x=>{const e=elt('option',x.meta.venue+x.meta.race_number+'R · '+stampCard(x.meta));e.value=x.key;return e;}));
  $('catalogSelect').replaceChildren(...[...catalogs.values()].map(x=>{const e=elt('option',x.doc.catalog_version+(x.accepted?'（承認済み）':'（要確認）'));e.value=x.key;return e;}));
@@ -407,7 +409,7 @@ async function render(){
   }return [group];
  });
  $('board').replaceChildren(...sections);$('board').hidden=!sections.length;
- $('taskOut').disabled=!page||!c?.accepted;$('needDefs').hidden=!!c?.accepted;
+ $('bundleOut').disabled=$('taskOut').disabled=!page||!c?.accepted;$('needDefs').hidden=!!c?.accepted;
  $('backup').disabled=!watchDocuments.size&&!catalogs.size; $('rawOut').disabled=!w;lock();
 }
 function taskFile(){
@@ -416,6 +418,15 @@ function taskFile(){
   race_id:m.race_id,race_date:m.race_date,venue:m.venue,venue_code:m.venue_code,race_number:m.race_number,deadline_jst:m.deadline_jst,racers:m.roster,
   information_retrieved_at_jst:null,watch_snapshot:watchSnapshot(w),
   catalog_version:c.doc.catalog_version,shared_work_map:c.doc.shared_work_map??[],handoff_policy:c.doc.handoff_policy,data_end_policy:c.doc.data_end_policy??null,catalog_source:c.doc.source_url??c.doc.source_label,request_id,execution_evidence:rs.flatMap(x=>x.doc.records),...report,handling:m.post?'post_race_reference_only':'process_management_only'};
+}
+function bundleFile(){
+ const worklist=taskFile(), w=page.w;
+ return {schema:'boat-process-control-summary-bundle/1.0',data_type:'research',
+  app_version:P.VERSION,race_id:worklist.race_id,request_id:worklist.request_id,
+  watch_original:{file_name:w.name||'watch_original.json',encoding:'utf-8',
+   raw_sha256:worklist.watch_snapshot.raw_sha256,json_text:w.raw},
+  worklist,
+  reading_note:'監視室原本は watch_original.json_text をJSONとして解析。工程・依頼ID・返却形式は worklist を参照。既存の実施記録JSON形式で返却。'};
 }
 async function loadFile(input,kind){
  if(busy)return;const f=input.files[0];input.value='';if(!f)return;busy=true;lock();
@@ -436,6 +447,7 @@ $('recordFile').onchange=function(){return loadFile(this,'record');};$('backupFi
 $('raceSelect').onchange=()=>{active=$('raceSelect').value;render().catch(e=>note(e.message,true));};
 $('catalogSelect').onchange=()=>{cat=$('catalogSelect').value;render().catch(e=>note(e.message,true));};
 $('copyHandoff').onclick=copyHandoff;
+$('bundleOut').onclick=()=>{if(page?.c?.accepted)writeDownload('process_control_bundle_'+page.m.race_id+'.json',bundleFile());};
 $('taskOut').onclick=()=>{if(page?.c?.accepted)writeDownload('process_control_'+page.m.race_id+'.json',taskFile());};
 $('rawOut').onclick=()=>{if(page)writeDownload(page.w.name||'watch_original.json',page.w.raw);};
 $('backup').onclick=()=>{const entries=[...watchDocuments.values(),...catalogs.values(),...packets.values()].map(({doc,meta,...x})=>x);writeDownload('boat_process_control_backup.json',{schema:P.BACK,entries});};

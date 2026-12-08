@@ -17,7 +17,7 @@ summary{cursor:pointer;font-weight:720;padding:9px 0}details details{padding:0 8
 details p{font-size:.88rem;padding:.25rem 0}[hidden]{display:none!important}footer{font-size:.83rem;color:var(--muted);padding:12px}
 @media(max-width:460px){main{padding:10px 9px 24px}.card{padding:12px}.grid small{font-size:.72rem}.row button,.file{font-size:.9rem}}
 </style></head><body><main>
-<header><small>BOAT PROCESS CONTROL · v0.1.2・検証版</small><h1>競艇・工程実行管理室</h1><p>要約室の作業の抜けを防ぐ。データの監査と専門判断は変えない。</p></header>
+<header><small>BOAT PROCESS CONTROL · v0.1.3・検証版</small><h1>競艇・工程実行管理室</h1><p>要約室の作業の抜けを防ぐ。データの監査と専門判断は変えない。</p></header>
 <section class="card" aria-labelledby="raceHead"><span class="eyebrow">対象レース</span><h2 id="raceHead">レース未選択</h2><p id="raceInfo"></p><div id="handoff">未判定</div><div id="metrics" class="grid"></div><p id="counts"></p><p id="checks" class="muted"></p><p id="motorInfo" class="muted"></p><p id="declared" class="muted"></p><p id="sourceInfo" class="muted"></p></section>
 <section class="card"><h2>1. JSONを読み込む</h2><div class="row">
 <label class="file primary">監視室JSON<input type="file" id="watchFile" accept=".json,application/json" aria-label="監視室JSONを選ぶ"></label>
@@ -33,7 +33,7 @@ details p{font-size:.88rem;padding:.25rem 0}[hidden]{display:none!important}foot
 </main><script>const BPC=(()=>{
 'use strict';
 const GROUPS={process_28:28,audit_14:14,additional_audit_7:7};
-const ROOM='競艇データ分析・要約室 v2.7', APP='BOAT PROCESS CONTROL｜工程実行管理室', VERSION='0.1.2', CASE='20261208-18-11';
+const ROOM='競艇データ分析・要約室 v2.7', APP='BOAT PROCESS CONTROL｜工程実行管理室', VERSION='0.1.3', CASE='20261208-18-11';
 const WATCH='boat-data-watch-handoff/1.0',CAT='boat-process-control-catalog/1.0', REC='boat-process-control-execution/1.0', OUT='boat-process-control-handoff/1.0',BACK='boat-process-control-backup/1.0';
 const statuses=['未実施','実施中','実施済み','再調査必要','実施不能','対象外'], coverage=['完備','一部不足','未取得'], review=['確認済み','一部確認','参考候補','未確認','矛盾あり','取得不能','対象外','未着手'], time=['締切前利用確認済み','締切前利用未確認','事後検証専用'];
 const venues=['桐生','戸田','江戸川','平和島','多摩川','浜名湖','蒲郡','常滑','津','三国','びわこ','住之江','尼崎','鳴門','丸亀','児島','宮島','徳山','下関','若松','芦屋','福岡','唐津','大村'];
@@ -258,8 +258,18 @@ async function register(entries,{restore=false,replay=false}={}){
   let doc=parse(base.raw), w0,c0;
   if(base.kind==='record'){
    w0=w.get(base.watch_key);c0=c.get(base.catalog_key);
+   if(!restore){
+    P.must(doc?.schema===P.REC&&typeof doc.race_id==='string'&&typeof doc.catalog_version==='string'&&/^[a-f0-9]{64}$/.test(doc.request_id??''),'実施記録JSONの形式または依頼IDを確認できません。');
+    c0=[...c.values()].find(entry=>entry.accepted&&entry.doc.catalog_version===doc.catalog_version);
+    P.must(c0,'実施記録と一致する承認済み台帳がありません。');
+    const match=[];
+    for(const candidate of w.values())if(candidate.meta.race_id===doc.race_id&&await dig(candidate.key+'|'+c0.key)===doc.request_id)match.push(candidate);
+    P.must(match.length===1,'依頼IDと一致する監視室JSONがありません。要約室へ渡したときの監視室JSONを先に読み込んでください。');
+    w0=match[0];
+   }
    P.must(w0&&c0,'受信元の監視室JSONまたは正式台帳がありません。');
    doc=P.readRecords(doc,c0.doc,w0.doc,{request_id:await dig(w0.key+'|'+c0.key),watch_snapshot:watchSnapshot(w0)});
+   if(!restore){aw=w0.key;ac=c0.key;}
   }
   const hash=await uid(doc),k=base.kind+':'+hash;
   if(seen.has(k)){if(!restore&&base.kind==='watch')aw=k;if(!restore&&base.kind==='catalog')ac=k;continue;}
@@ -341,10 +351,11 @@ async function loadFile(input,kind){
   const raw=typeof f.arrayBuffer==='function'?new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await f.arrayBuffer()):await f.text();
   const pack=kind==='backup'?parse(raw):null;
   if(pack)P.must(pack.schema===P.BACK&&Array.isArray(pack.entries)&&pack.entries.length<=500,'工程管理バックアップではありません。');
-  if(kind==='record')P.must(page?.c?.accepted,'要約室の正式台帳を確認・登録してください。');
+
   const rows=pack?pack.entries:[{raw,name:f.name,kind,watch_key:active,catalog_key:cat}];
-  const n=await register(rows,{restore:!!pack});await render();
-  note((n?n+'件を登録しました。':'受信済みです。重複登録しません。')+(kind==='catalog'&&!catalogs.get(cat)?.accepted?' この版は参照専用です。正式判定には組み込み済みの承認版を選んでください。':'')+(!db?' この環境では未保存です。バックアップを保存してください。':''));
+  const before=active,n=await register(rows,{restore:!!pack});await render();
+  const matched=kind==='record'&&before!==active&&page?.m?' 一致する監視室資料（'+page.m.venue+page.m.race_number+'R、作成 '+stampCard(page.m)+' JST）に切り替えました。':'';
+  note((n?n+'件を登録しました。':'受信済みです。重複登録しません。')+(kind==='catalog'&&!catalogs.get(cat)?.accepted?' この版は参照専用です。正式判定には組み込み済みの承認版を選んでください。':'')+(!db?' この環境では未保存です。バックアップを保存してください。':'')+matched);
  }catch(e){note(e.message,true);}finally{busy=false;lock();}
 }
 $('watchFile').onchange=function(){return loadFile(this,'watch');};$('catalogFile').onchange=function(){return loadFile(this,'catalog');};
@@ -355,12 +366,12 @@ $('taskOut').onclick=()=>{if(page?.c?.accepted)writeDownload('process_control_'+
 $('rawOut').onclick=()=>{if(page)writeDownload(page.w.name||'watch_original.json',page.w.raw);};
 $('backup').onclick=()=>{const entries=[...watchDocuments.values(),...catalogs.values(),...packets.values()].map(({doc,meta,...x})=>x);writeDownload('boat_process_control_backup.json',{schema:P.BACK,entries});};
 window.BPCUIReady=(async()=>{
- try{db=await openStore();let all=await readStore(db);if(all.length)await register(all,{restore:true,replay:true});$('storage').textContent='端末保存オン';}
- catch(e){db=null;$('storage').textContent='端末保存なし';note('保存領域を利用できません。バックアップで控えを残してください。',true);}
- // This version ships with the specifically approved registry. Other imports retain the legacy review control.
+ // The built-in catalog is not stored in IndexedDB; load it before replaying records that refer to it.
  const raw=JSON.stringify(BUILTIN_CATALOG);
  await register([{kind:'catalog',raw,name:'正式台帳.json',accepted:true}],{replay:true,restore:true});
  const official='catalog:'+await uid(BUILTIN_CATALOG);
+ try{db=await openStore();let all=await readStore(db);if(all.length)await register(all,{restore:true,replay:true});$('storage').textContent='端末保存オン';}
+ catch(e){db=null;$('storage').textContent='端末保存なし';note('保存領域を利用できません。バックアップで控えを残してください。',true);}
  catalogs.get(official).accepted=true;cat=official;await render();
 })();
 })();

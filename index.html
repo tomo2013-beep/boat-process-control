@@ -15,9 +15,10 @@ select{display:block;min-height:42px;width:100%;margin:.2rem 0;font:inherit;bord
 #notice{margin:9px 0 0;color:var(--green)}#notice[data-error=true]{color:var(--red)}.muted{font-size:.88rem;color:var(--muted)}#motorInfo,#sourceInfo,#checks{margin:.4rem 0}
 summary{cursor:pointer;font-weight:720;padding:9px 0}details details{padding:0 8px;border-left:4px solid #82929a;margin:5px 0;background:#f7fafb;border-radius:6px}details[data-state="未実施"]{border-color:#c63748}details[data-state="実施済み"]{border-color:#239369}details[data-state="再調査必要"]{border-color:#bc7700}details[data-state="実施不能"]{border-color:#854798}details[data-state="実施中"]{border-color:#3083aa}
 details p{font-size:.88rem;padding:.25rem 0}[hidden]{display:none!important}footer{font-size:.83rem;color:var(--muted);padding:12px}
+#remaining details{border:1px solid var(--line);border-left:4px solid #82929a;border-radius:8px;margin:6px 0;padding:0 10px}#remaining details[data-bucket="未実施"]{border-left-color:#c63748}#remaining details[data-bucket="再調査必要"]{border-left-color:#bc7700}#remaining details[data-bucket="実施不能"]{border-left-color:#854798}#remaining details[data-bucket="実施中"]{border-left-color:#3083aa}#remaining ul{margin:0 0 8px;padding:0;list-style:none}#remaining li{padding:8px 0;border-top:1px solid var(--line)}.full-board{margin-top:12px;border-top:1px solid var(--line)}
 @media(max-width:460px){main{padding:10px 9px 24px}.card{padding:12px}.grid small{font-size:.72rem}.row button,.file{font-size:.9rem}}
 </style></head><body><main>
-<header><small>BOAT PROCESS CONTROL · v0.1.3・検証版</small><h1>競艇・工程実行管理室</h1><p>要約室の作業の抜けを防ぐ。データの監査と専門判断は変えない。</p></header>
+<header><small>BOAT PROCESS CONTROL · v0.1.4・検証版</small><h1>競艇・工程実行管理室</h1><p>要約室の作業の抜けを防ぐ。データの監査と専門判断は変えない。</p></header>
 <section class="card" aria-labelledby="raceHead"><span class="eyebrow">対象レース</span><h2 id="raceHead">レース未選択</h2><p id="raceInfo"></p><div id="handoff">未判定</div><div id="metrics" class="grid"></div><p id="counts"></p><p id="checks" class="muted"></p><p id="motorInfo" class="muted"></p><p id="declared" class="muted"></p><p id="sourceInfo" class="muted"></p></section>
 <section class="card"><h2>1. JSONを読み込む</h2><div class="row">
 <label class="file primary">監視室JSON<input type="file" id="watchFile" accept=".json,application/json" aria-label="監視室JSONを選ぶ"></label>
@@ -25,7 +26,8 @@ details p{font-size:.88rem;padding:.25rem 0}[hidden]{display:none!important}foot
 <div class="row"><label>レース・資料版<select id="raceSelect"></select></label></div><p id="notice" role="status" aria-live="polite"></p></section>
 <section class="card"><h2>2. 未実施・再調査を要約室に返す</h2><p id="needDefs">正式判定には、組み込み済みの承認版を選んでください。</p><div class="row"><button id="taskOut" class="primary" disabled>作業一覧JSONを保存</button><button id="rawOut" disabled>監視室原本を保存</button></div>
 <p class="muted">作業一覧を要約室に渡し、返ってきた実施記録を読み込みます。別チャットには自動送信しません。</p>
-<div id="board"></div></section>
+<p id="remainingSummary" class="muted" aria-live="polite"></p><div id="remaining"></div>
+<details class="full-board"><summary>全49項目と実施根拠を見る</summary><div id="board"></div></details></section>
 <section class="card"><details><summary>正式台帳と端末バックアップ</summary><p id="catalogInfo" class="muted"></p><label>台帳版<select id="catalogSelect"></select></label>
 <div class="row"><label class="file">台帳JSON（別版の参照用）<input type="file" id="catalogFile" accept=".json,application/json" aria-label="正式台帳JSONを選ぶ"></label></div>
 <div class="row"><button id="backup" disabled>バックアップを保存</button><label class="file">バックアップを戻す<input type="file" id="backupFile" accept=".json,application/json" aria-label="バックアップJSONを選ぶ"></label></div>
@@ -33,7 +35,7 @@ details p{font-size:.88rem;padding:.25rem 0}[hidden]{display:none!important}foot
 </main><script>const BPC=(()=>{
 'use strict';
 const GROUPS={process_28:28,audit_14:14,additional_audit_7:7};
-const ROOM='競艇データ分析・要約室 v2.7', APP='BOAT PROCESS CONTROL｜工程実行管理室', VERSION='0.1.3', CASE='20261208-18-11';
+const ROOM='競艇データ分析・要約室 v2.7', APP='BOAT PROCESS CONTROL｜工程実行管理室', VERSION='0.1.4', CASE='20261208-18-11';
 const WATCH='boat-data-watch-handoff/1.0',CAT='boat-process-control-catalog/1.0', REC='boat-process-control-execution/1.0', OUT='boat-process-control-handoff/1.0',BACK='boat-process-control-backup/1.0';
 const statuses=['未実施','実施中','実施済み','再調査必要','実施不能','対象外'], coverage=['完備','一部不足','未取得'], review=['確認済み','一部確認','参考候補','未確認','矛盾あり','取得不能','対象外','未着手'], time=['締切前利用確認済み','締切前利用未確認','事後検証専用'];
 const venues=['桐生','戸田','江戸川','平和島','多摩川','浜名湖','蒲郡','常滑','津','三国','びわこ','住之江','尼崎','鳴門','丸亀','児島','宮島','徳山','下関','若松','芦屋','福岡','唐津','大村'];
@@ -293,6 +295,39 @@ async function register(entries,{restore=false,replay=false}={}){
  packets.clear();for(const v of p)packets.set(...v);
  active=aw;cat=ac;return commits.length;
 }
+// Display the existing work_queue without changing the audit or export.
+function showRemaining(report){
+ const root=$('remaining'), summary=$('remainingSummary');
+ root.replaceChildren();
+ if(!report){summary.textContent='監視室JSONを読み込むと表示されます。';return;}
+ const key=(g,n,f)=>[g,n,f??0].join(':');
+ const pending=new Map(report.pending_tasks.map(x=>[key(x.group,x.number,x.frame),x]));
+ const by=new Map(['再調査必要','未実施','実施中','実施不能','データ終了待ち'].map(s=>[s,[]]));
+ for(const work of report.work_queue){
+  const entries=work.items.map(x=>({...x,phase:pending.get(key(x.group,x.number,work.frame))?.phase_wait}));
+  const status=work.status==='未実施'&&entries.length&&entries.every(x=>x.phase==='データ終了待ち')?'データ終了待ち':work.status;
+  if(!by.has(status))by.set(status,[]);
+  by.get(status).push({work,entries});
+ }
+ const n=report.work_queue.length;
+ summary.textContent=n?'残り '+n+'件（同じ作業はまとめて表示）。完了済みの作業はここには出ません。':'残りの作業はありません。データ不足や引き継ぎ可否は上の判定を確認してください。';
+ for(const [status,rows] of by){
+  if(!rows.length)continue;
+  const block=elt('details'), list=elt('ul');block.dataset.bucket=status;
+  block.append(elt('summary',status+' '+rows.length+'件'));
+  for(const {work,entries} of rows){
+   const row=elt('li');row.append(elt('strong',work.frame?work.frame+'号艇':'レース共通・集計単位'));
+   for(const it of entries){
+    row.append(elt('p',labels[it.group]+' '+it.number+'. '+it.name+(it.phase?'（'+it.phase+'）':'')));
+    if(it.reason&&it.reason!=='実施記録なし')row.append(elt('p','理由：'+it.reason));
+   }
+   if(work.next_action)row.append(elt('p','確認内容：'+work.next_action));
+   list.append(row);
+  }
+  block.append(list);root.append(block);
+ }
+}
+
 async function render(){
  const token=++seq; page=null; $('taskOut').disabled=true; $('rawOut').disabled=true;
  const w=watchDocuments.get(active),c=catalogs.get(cat),m=w?.meta;
@@ -320,6 +355,7 @@ async function render(){
  '未実施 '+report.pending_tasks.filter(x=>x.status==='未実施').length+'件','再調査 '+report.pending_tasks.filter(x=>x.status==='再調査必要').length+'件','データ不足 '+report.counts.data_short+'件','データ状態未判定 '+report.counts.data_unknown+'件','データ充足 '+report.counts.data_complete+'/'+report.counts.data_total+'対象'].join(' ／ ');
  $('checks').textContent=report&&c?.accepted?[
  '全工程実施：'+(report.execution_complete?'完了':'未完了'),'データ完備：'+(report.data_complete?'はい':'いいえ'),'矛盾：'+(report.source_conflict||report.decision_conflict||report.conflicts.length?'あり':'記録上なし'),'締切前利用：'+(report.pre_race_use_verified?'確認済み':'未確認'),'要約室の判断：'+(report.decision?.status??'未受領／再判断待ち')].join(' ｜ '):'資料の収録だけでは工程を完了しません。';
+ showRemaining(c?.accepted?report:null);
  const sections=Object.entries(labels).flatMap(([g,label])=>{
   if(!c?.accepted||!report)return [];
   const group=elt('details');group.open=true;group.append(elt('summary',label));

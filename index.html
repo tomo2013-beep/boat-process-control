@@ -26,7 +26,7 @@ details p{font-size:.88rem;padding:.25rem 0}[hidden]{display:none!important}foot
 .request-phase{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
 @media(max-width:460px){main{padding:10px 9px 24px}.card{padding:12px}.grid small{font-size:.72rem}.row button,.file{font-size:.9rem}}
 #exhibitionCheck{border-inline-start:4px solid #ad721d;padding:8px 12px;margin:8px 0;background:#fff5e3;color:#563315;border-radius:6px}#exhibitionCheck[data-tone="recorded"]{border-color:#197855;background:#eaf8f0;color:#14553d}#exhibitionCheck p{margin:2px 0}#referenceBox{border:1px solid #e3cb98;border-inline-start:4px solid #a25b10;background:#fff9eb;padding:12px;margin:12px 0;border-radius:10px}#referenceBox h3{font-size:1.07rem;margin:0 0 6px}#referenceBox p{margin:6px 0}#referenceBox .row{margin-top:8px}#referenceSaved:empty{display:none}</style></head><body><main>
-<header><small>BOAT PROCESS CONTROL · v0.2.9</small><h1>競艇・工程実行管理室</h1><p>監査の結果を確認して、次へ渡す。</p></header>
+<header><small>BOAT PROCESS CONTROL · v0.2.10</small><h1>競艇・工程実行管理室</h1><p>監査の結果を確認して、次へ渡す。</p></header>
 <section class="card" aria-labelledby="raceHead"><span class="eyebrow">対象レース</span><h2 id="raceHead">レース未選択</h2><p id="raceInfo"></p><div id="handoff">未判定</div><div id="exhibitionCheck" role="status" aria-live="polite" hidden><strong id="exhibitionState"></strong><p id="exhibitionHint"></p></div><details id="auditMetrics" hidden><summary>監査の内訳</summary><div id="metrics" class="grid"></div><p id="counts"></p><p id="checks" class="muted"></p><p id="motorInfo" class="muted"></p><p id="declared" class="muted"></p><p id="sourceInfo" class="muted"></p></details></section>
 <section class="card"><details id="earlierSteps" open><summary>① 監視室JSONを読込　② 要約室へ依頼</summary><div class="row">
 <label class="file primary">監視室JSON<input type="file" id="watchFile" accept=".json,application/json" aria-label="監視室JSONを選ぶ"></label>
@@ -52,7 +52,7 @@ details p{font-size:.88rem;padding:.25rem 0}[hidden]{display:none!important}foot
 <section id="referenceBox" aria-labelledby="referenceHeading" hidden>
 <h3 id="referenceHeading"></h3><p id="referenceCoverage"></p><p id="referenceSourceCounts"></p><p id="referencePhase"></p>
 <details id="referenceMissingDetails"><summary>未完備・未確認の項目を見る</summary><ul id="referenceMissing"></ul></details>
-<div class="row"><button type="button" id="waitReference">追加資料を待つ</button><button type="button" id="saveReference" aria-describedby="referencePhase"></button></div>
+<div class="row"><button type="button" id="waitReference" hidden>追加資料を待つ</button><button type="button" id="saveReference" hidden aria-describedby="referencePhase"></button></div>
 <p id="referenceSaved" aria-live="polite" role="status"></p></section>
 <label class="file primary" id="recordPicker">返却JSONを選ぶ<input type="file" id="recordFile" accept=".json,application/json" aria-label="実施記録JSONを選ぶ"></label>
 <p id="recordNotice" role="status" aria-live="polite"></p>
@@ -74,7 +74,7 @@ details p{font-size:.88rem;padding:.25rem 0}[hidden]{display:none!important}foot
 </main><script>const BPC=(()=>{
 'use strict';
 const GROUPS={process_28:28,audit_14:14,additional_audit_7:7};
-const ROOM='競艇データ分析・要約室 v2.7', APP='BOAT PROCESS CONTROL｜工程実行管理室', VERSION='0.2.9', CASE='20261208-18-11';
+const ROOM='競艇データ分析・要約室 v2.7', APP='BOAT PROCESS CONTROL｜工程実行管理室', VERSION='0.2.10', CASE='20261208-18-11';
 const WATCH='boat-data-watch-handoff/1.0',CAT='boat-process-control-catalog/1.0', REC='boat-process-control-execution/1.0', OUT='boat-process-control-handoff/1.0',BACK='boat-process-control-backup/1.0';
 const statuses=['未実施','実施中','実施済み','再調査必要','実施不能','対象外'], coverage=['完備','一部不足','未取得'], review=['確認済み','一部確認','参考候補','未確認','矛盾あり','取得不能','対象外','未着手'], time=['締切前利用確認済み','締切前利用未確認','事後検証専用'];
 const venues=['桐生','戸田','江戸川','平和島','多摩川','浜名湖','蒲郡','常滑','津','三国','びわこ','住之江','尼崎','鳴門','丸亀','児島','宮島','徳山','下関','若松','芦屋','福岡','唐津','大村'];
@@ -734,41 +734,54 @@ function renderResultSave(report,packet){
  lock();
 }
 
-function renderPrediction(report,packet){
+function formalHandoff(report,packet,at=Date.now()){
+ const {m,request_id}=page,doc=packet?.doc,cutoff=P.stamp(m.deadline_jst);
+ if(!packet||m.post||doc?.final_decision?.status==='事後検証'||!Number.isFinite(cutoff)||at>=cutoff||
+   !report?.prediction_ready||!doc?.final_report?.prediction_handoff||doc.request_id!==request_id||doc.race_id!==m.race_id)return null;
+ return {key:active,catalog:cat,request_id,cutoff,kind:'formal',doc:doc.final_report.prediction_handoff,name:'prediction_handoff_'+m.race_id+'.json'};
+}
+function getPredictionOutput(report,packet,latest,at=Date.now()){
+ const formal=formalHandoff(report,packet,at);if(formal)return formal;
+ const x=referenceModel(report,latest,at);if(!x)return null;
+ const suffix=x.retrospective?'retrospective':'provisional';
+ return {key:active,catalog:cat,request_id:x.request_id,cutoff:x.limit,kind:suffix,doc:makeReferenceHandoff(x),name:'prediction_reference_'+x.m.race_id+'_'+suffix+'.json'};
+}
+function renderPrediction(report,packet,latest){
  const box=$('predictionBox'),state=$('predictionState'),hint=$('predictionHint'),btn=$('savePrediction');
  clearTimeout(deadlineTimer);deadlineTimer=null;predictionSave=null;
  $('predictionSaved').textContent='';btn.hidden=true;
  box.hidden=!page?.rs?.length;box.dataset.tone='limited';
  if(box.hidden){lock();return;}
- const {m,request_id}=page, doc=packet?.doc, isPost=m.post||doc?.final_decision?.status==='事後検証'||report?.decision?.status==='事後検証';
- const cutoff=P.stamp(m.deadline_jst);
- state.textContent=isPost?'事後検証専用':'本番用の引き継ぎ待ち';
- hint.textContent=isPost?'確認・記録用です。予想室への本番引き継ぎは不要です。':
-  !Number.isFinite(cutoff)?'締切が未確認のため保存できません。':
-  Date.now()>=cutoff?'締切を過ぎたため、本番用JSONは保存できません。':
-  !report?.prediction_ready?'正式判定と監査が揃うまで保存できません。残りの作業は下から確認できます。':
-  !doc?.final_report?.prediction_handoff?'正式判定を確認しました。要約室からの返却に予想室用資料が同梱されていません。':'';
- if(!hint.textContent&&doc.request_id===request_id&&doc.race_id===m.race_id){
-  box.dataset.tone='ready';state.textContent='予想室へ引き継ぎ可';
-  hint.textContent='保存した1ファイルを予想室に添付してください。保存だけでは送信・受領にはなりません。';
-  btn.hidden=false;predictionSave={key:active,catalog:cat,request_id,cutoff,doc:doc.final_report.prediction_handoff,name:'prediction_handoff_'+m.race_id+'.json'};
-  deadlineTimer=setTimeout(()=>renderPrediction(report,packet),Math.max(1,Math.min(2147483647,cutoff-Date.now())));
- }
+ const f=getPredictionOutput(report,packet,latest); 
+ if(!f){state.textContent='返却資料の照合が必要';hint.textContent='対象不一致・資料の矛盾があるため、誤った引き継ぎを防止しました。';lock();return;}
+ predictionSave={...f,report,packet,latest};
+ state.textContent=f.kind==='formal'?'正式資料・予想室に引き継ぎ可':f.kind==='retrospective'?'事後検証用・予想室に引き継ぎ可':'未完備でも予想室に引き継ぎ可（暫定）';
+ box.dataset.tone=f.kind==='formal'?'ready':'limited';
+ hint.textContent='返却時に出力する1ファイルを予想室へ添付してください。自動保存できなかった場合は下のボタンで保存。送信・受領は別です。'+(f.kind==='retrospective'?' 締切前の予想・正式実績には使用不可。':f.kind==='provisional'?' 不足・未確認の項目を含み、正式監査完了ではありません。':'');
+ btn.hidden=false;btn.textContent='予想室用JSONを保存';
+ if(f.kind!=='retrospective'&&Number.isFinite(f.cutoff))deadlineTimer=setTimeout(()=>{renderPrediction(report,packet,latest);renderReference(report,latest);},Math.max(1,Math.min(2147483647,f.cutoff-Date.now())));
  lock();
+}
+function exportPrediction(){
+ const f=predictionSave;
+ if(!f||page?.request_id!==f.request_id||f.key!==active||f.catalog!==cat)return false;
+ const fresh=getPredictionOutput(f.report,f.packet,f.latest);
+ if(!fresh)return false;
+ writeDownload(fresh.name,fresh.doc);
+ $('predictionSaved').textContent='予想室用JSONの保存を開始しました。予想室へ添付してください。'+(fresh.kind==='retrospective'?' 事後検証専用です。':'');
+ return true;
 }
 const DRAFT_REF='boat-process-control-reference-handoff/1.0';
 let referenceTimer=null;
 function referenceModel(report,packet,at=Date.now()){
- if(!page?.c?.accepted||!report||!packet?.doc||report.prediction_ready||
-    report.source_conflict||report.decision_conflict||report.conflicts.length)return null;
+ if(!page?.c?.accepted||!report||!packet?.doc)return null;
  const {w,m,request_id}=page, doc=packet.doc;
- if(doc.race_id!==m.race_id||doc.request_id!==request_id||
-    !['保留','条件付き','事後検証'].includes(doc.final_decision?.status))return null;
+ if(doc.race_id!==m.race_id||doc.request_id!==request_id)return null;
  const totalBeforeReceipt=Object.keys(labels).flatMap(g=>report[g].filter(i=>g!=='process_28'||i.number!==28)
    .flatMap(i=>i.records.filter(r=>r.status!=='対象外').map(r=>({g,i,r}))));
  if(!totalBeforeReceipt.length)return null;
  const limit=P.stamp(m.deadline_jst);
- const retrospective=m.post||doc.final_decision.status==='事後検証'||!Number.isFinite(limit)||
+ const retrospective=m.post||doc.final_decision?.status==='事後検証'||!Number.isFinite(limit)||
    at>=limit||P.stamp(doc.updated_at_jst)>=limit;
  const complete=totalBeforeReceipt.filter(({r})=>r.data_status==='完備').length;
  const present=totalBeforeReceipt.filter(({r})=>r.data_status==='完備'||r.data_status==='一部不足').length;
@@ -793,12 +806,12 @@ function referenceModel(report,packet,at=Date.now()){
  }
  if(m.motor)sourceCounts.push({label:'モーター履歴（確定＋参考）',unit:'節',count:m.motor.confirmed+m.motor.reference,total:18-(m.motor.not_applicable??0)});
  if(odds?.total===185&&Number.isInteger(odds.filled)&&odds.filled>=0&&odds.filled<=185)sourceCounts.push({label:'オッズ',unit:'件',count:odds.filled,total:185});
- return {key:active,catalog:cat,request_id,w,m,doc,retrospective,limit,complete,present,review,fullyChecked,n,sourceCounts,
+ return {key:active,catalog:cat,request_id,w,m,doc,retrospective,limit,complete,present,review,fullyChecked,n,sourceCounts,conflicts:report.conflicts,decisionConflict:report.decision_conflict,sourceConflict:report.source_conflict,
   progress:{method:'applicable_audit_rows_excluding_prediction_receipt',total:n,with_data_including_partial:present,with_data_pct:pct(present),material_complete:complete,material_complete_pct:pct(complete),
    reviewed:review,reviewed_pct:pct(review),complete_and_reviewed_and_before_cutoff:fullyChecked,before_cutoff_fully_checked_pct:pct(fullyChecked)},
   missing:missing.map(({g,i,r})=>({group:g,number:i.number,title:i.name,frame:r.frame??null,status:r.status,
    data_status:r.data_status??null,review_status:r.review_status??null,pre_race_status:r.pre_race_status??null,
-   reason:retrospective?(r.reason??null):null})),
+   reason:r.reason??(r.status==='未実施'?'実施記録なし':null)})),
   verified:totalBeforeReceipt.filter(x=>allChecked(x)&&before(x)&&P.stamp(x.r.executed_at_jst)<limit)
    .map(({g,i,r})=>({group:g,number:i.number,title:i.name,frame:r.frame??null,result:r.result,executed_at_jst:r.executed_at_jst,refs:r.pre_race_refs})),
   waiting:[...waiting.values()]};
@@ -806,27 +819,32 @@ function referenceModel(report,packet,at=Date.now()){
 function makeReferenceHandoff(x,ackAt=P.nowJ()){
  // This is deliberately not the format accepted by the formal or receipt gate.
  const flags={formal_audit_complete:false,pre_race_use_verified:false,not_for_formal_prediction:true,do_not_fill_missing:true};
- const evidence={verified_before_cutoff_sources:x.w.doc.research_by_source,uncertain_reference_sources:x.w.doc.reference_only_sources,
+ const evidence={verified_before_cutoff_sources:x.sourceConflict?{}:x.w.doc.research_by_source,uncertain_reference_sources:x.w.doc.reference_only_sources,
+  ...(x.sourceConflict?{conflicted_sources_do_not_adopt:x.w.doc.research_by_source}:{}),
   label_uncertain_reference_sources:'締切前利用未確認。正式な事前根拠として扱わない。'};
  if(x.retrospective)evidence.retrospective_sources=x.w.doc.after_cutoff_sources;
  return {schema:DRAFT_REF,data_type:'research',source_app:P.APP,app_version:P.VERSION,destination:'予想室 v3.1',
   race_id:x.m.race_id,request_id:x.request_id,deadline_jst:x.m.deadline_jst,racers:x.m.roster,
   watch_raw_sha256:x.w.raw_sha256,handling:'reference_only',...flags,
   use_scope:x.retrospective?'retrospective_only':'pre_cutoff_provisional_analysis_only',
-  user_choice:{scope:'this_request_only',selected_at_jst:ackAt,accepted_missing_data:true},
+  user_choice:{scope:'return_handoff_policy',selected_at_jst:null,accepted_missing_data:true},exported_at_jst:ackAt,
+  handoff_policy:'always_export_valid_return',summary_room_decision:x.doc.final_decision??null,
   official_urls:P.officialRaceUrls(x.m.race_id),coverage:x.progress,source_reported_coverage:x.sourceCounts,unresolved:x.missing,evidence,
-  verified_audit_records:x.verified,
-  ...(x.retrospective?{summary_room_report:x.doc.final_report,summary_room_decision:x.doc.final_decision}:{}),
+  conflicts:{source_conflict:x.sourceConflict,decision_conflict:x.decisionConflict,rows:x.conflicts},
+  verified_audit_records:x.sourceConflict?[]:x.verified,
+  ...(x.retrospective?{summary_room_report:x.doc.final_report??null}:{}),
+  summary_room_return_status:{final_report_received:!!x.doc.final_report,data_end_at_jst:x.doc.data_end_at_jst??null,accepted_record_count:x.doc.records.length},
+  summary_room_reference:{handling:'reference_only',verified_as_pre_race:false,summary:x.doc.final_report?.summary??null,handoff_material:x.doc.final_report?.handoff_material??null,records:x.doc.records.filter(r=>x.retrospective||P.stamp(r.executed_at_jst)<x.limit&&r.pre_race_status!=='事後検証専用')},
   instructions:x.retrospective?'事後検証のみ。正式実績に加えず、締切後資料を事前判断に混ぜない。':
-   '資料不足を承知した暫定分析のみ。未照合資料は確定扱いせず、不足を明記。正式予想・正式実績には使わない。'};
+   '受け取った資料で暫定分析を開始する。不足・照合状態・時刻を明記し、矛盾がある項目は採用せず、未取得の値や結果を推測で埋めない。正式予想・正式実績には使わない。'};
 }
 function renderReference(report,packet){
  clearTimeout(referenceTimer);referenceTimer=null;
- const box=$('referenceBox'), saved=$('referenceSaved'), x=referenceModel(report,packet);
+ const box=$('referenceBox'), saved=$('referenceSaved'), x=predictionSave?.kind==='formal'?null:referenceModel(report,packet);
  saved.textContent='';box.hidden=!x;
  $('saveReference').onclick=null;$('waitReference').onclick=null;
  if(!x)return;
- const phase=x.retrospective?'締切後・時刻未確認のため、事後検証のみ':'正式監査は未完了。締切前の暫定分析として進めるか選べます。';
+ const phase=x.retrospective?'締切後・時刻未確認のため、事後検証のみ':'正式監査は未完了。締切前の暫定資料として出力します。';
  $('referenceHeading').textContent='資料あり '+x.progress.with_data_pct+'%（'+x.present+'/'+x.n+'件、一部ありも含む）';
  $('referenceCoverage').textContent='データ完備 '+x.complete+'/'+x.n+'件 ／ 照合済み '+x.review+'/'+x.n+'件 ／ 締切前まで確認済みの完備項目 '+x.fullyChecked+'/'+x.n+'件。対象外と予想室の受領工程は分母から除外。予想の確度ではありません。';
  const counts=$('referenceSourceCounts');
@@ -835,17 +853,7 @@ function renderReference(report,packet){
  $('referencePhase').textContent=phase;
  $('referenceMissing').replaceChildren(...x.waiting.map(i=>elt('li',labels[i.group]+' '+i.number+' '+i.title+'：不足・未確認 '+i.unfinished+'件')));
  $('referenceMissingDetails').hidden=!x.waiting.length;
- $('saveReference').textContent=x.retrospective?'事後検証用の参考JSONを保存':'不足を承知で参考予想に進む・JSON保存';
- $('waitReference').onclick=()=>{saved.textContent='保留のまま。追加資料を受け取るまで出力しません。';};
- $('saveReference').onclick=()=>{
-  if(busy||x.key!==active||x.catalog!==cat||page?.request_id!==x.request_id)return;
-  const current=referenceModel(report,packet);
-  if(!current||current.retrospective!==x.retrospective){renderReference(report,packet);return;}
-  const suffix=current.retrospective?'retrospective':'provisional';
-  writeDownload('prediction_reference_'+x.m.race_id+'_'+suffix+'.json',makeReferenceHandoff(current));
-  saved.textContent='参考JSONを保存しました。正式判定は変わりません。保存したファイルは自動送信されません。';
- };
- if(!x.retrospective)referenceTimer=setTimeout(()=>renderReference(report,packet),Math.max(1,Math.min(2147483647,x.limit-Date.now())));
+
 }
 
 function renderFinal(report,rs){
@@ -855,7 +863,7 @@ function renderFinal(report,rs){
  const timeline=[...rs].sort((a,b)=>stamp(b)-stamp(a));
  const finals=timeline.filter(x=>x.doc.final_report&&P.same(x.doc.final_decision,report.decision));
  const packet=finals.length&&stamp(finals[0])>=stamp(timeline[0])&&finals.filter(x=>stamp(x)===stamp(finals[0])).every(x=>P.same(x.doc.final_report,finals[0].doc.final_report)&&P.same(x.doc.records,finals[0].doc.records))?finals[0]:null;
- renderResultSave(report,packet);renderPrediction(report,packet);renderReference(report,packet);
+ renderResultSave(report,packet);renderPrediction(report,packet,timeline[0]);renderReference(report,timeline[0]);
  const f=packet?.doc.final_report, partial=timeline[0].partial, adjusted=timeline[0].adjustments;
  if(adjusted)pane.append(elt('p','返却JSONの形式差を補正して読み込みました。'
   +(adjusted.notRun?' 未実施 '+adjusted.notRun+'枠は作業一覧に残しています。':'')+' 元ファイルは履歴から保存できます。'));
@@ -1007,6 +1015,7 @@ async function loadFile(input,kind){
  const partialNote=latestPartial?' 事後検証の記録のみ反映。最終報告の形式不足'+(latestPartial.held.length?'・工程'+latestPartial.held.join('・')+'は保留。':'。'):'';
  const matched=kind==='record'&&before!==active&&page?.m?' 一致する監視室資料（'+page.m.venue+page.m.race_number+'R、作成 '+stampCard(page.m)+' JST）に切り替えました。':'';
   note((n?n+'件を登録しました。':'受信済みです。重複登録しません。')+(kind==='catalog'&&!catalogs.get(cat)?.accepted?' この版は参照専用です。正式判定には組み込み済みの承認版を選んでください。':'')+(!db?' この環境では未保存です。バックアップを保存してください。':'')+matched+partialNote+adjustedNote);
+  if(kind==='record'&&n&&predictionSave)exportPrediction();
  }catch(e){note(e.message,true);}finally{busy=false;lock();}
 }
 $('watchFile').onchange=function(){return loadFile(this,'watch');};$('catalogFile').onchange=function(){return loadFile(this,'catalog');};
@@ -1015,13 +1024,7 @@ $('recordFile').onchange=function(){return loadFile(this,'record');};$('backupFi
 $('raceSelect').onchange=()=>{active=$('raceSelect').value;render().catch(e=>note(e.message,true));};
 $('catalogSelect').onchange=()=>{cat=$('catalogSelect').value;render().catch(e=>note(e.message,true));};
 $('copyHandoff').onclick=copyHandoff;
-$('savePrediction').onclick=()=>{
- const f=predictionSave;
- if(busy||!f||page?.request_id!==f.request_id||f.key!==active||f.catalog!==cat||!page.report.prediction_ready)return;
- if(Date.now()>=f.cutoff){$('savePrediction').hidden=true;predictionSave=null;$('predictionState').textContent='本番用の引き継ぎ終了';$('predictionHint').textContent='締切を過ぎたため、本番用JSONは保存できません。';lock();return;}
- writeDownload(f.name,f.doc);
- $('predictionSaved').textContent='保存を開始しました。予想室にこのファイルを添付してください。';
-};
+$('savePrediction').onclick=()=>{if(!busy)exportPrediction();};
 $('saveFinalResult').onclick=()=>{
  const f=finalSave;
  if(!busy&&f&&page?.request_id===f.request_id&&f.key===active&&f.catalog===cat){

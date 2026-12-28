@@ -26,7 +26,7 @@ details p{font-size:.88rem;padding:.25rem 0}[hidden]{display:none!important}foot
 .request-phase{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
 @media(max-width:460px){main{padding:10px 9px 24px}.card{padding:12px}.grid small{font-size:.72rem}.row button,.file{font-size:.9rem}}
 #exhibitionCheck{border-inline-start:4px solid #ad721d;padding:8px 12px;margin:8px 0;background:#fff5e3;color:#563315;border-radius:6px}#exhibitionCheck[data-tone="recorded"]{border-color:#197855;background:#eaf8f0;color:#14553d}#exhibitionCheck p{margin:2px 0}#referenceBox{border:1px solid #e3cb98;border-inline-start:4px solid #a25b10;background:#fff9eb;padding:12px;margin:12px 0;border-radius:10px}#referenceBox h3{font-size:1.07rem;margin:0 0 6px}#referenceBox p{margin:6px 0}#referenceBox .row{margin-top:8px}#referenceSaved:empty{display:none}</style></head><body><main>
-<header><small>BOAT PROCESS CONTROL · v0.2.10</small><h1>競艇・工程実行管理室</h1><p>監査の結果を確認して、次へ渡す。</p></header>
+<header><small>BOAT PROCESS CONTROL · v0.2.11</small><h1>競艇・工程実行管理室</h1><p>監査の結果を確認して、次へ渡す。</p></header>
 <section class="card" aria-labelledby="raceHead"><span class="eyebrow">対象レース</span><h2 id="raceHead">レース未選択</h2><p id="raceInfo"></p><div id="handoff">未判定</div><div id="exhibitionCheck" role="status" aria-live="polite" hidden><strong id="exhibitionState"></strong><p id="exhibitionHint"></p></div><details id="auditMetrics" hidden><summary>監査の内訳</summary><div id="metrics" class="grid"></div><p id="counts"></p><p id="checks" class="muted"></p><p id="motorInfo" class="muted"></p><p id="declared" class="muted"></p><p id="sourceInfo" class="muted"></p></details></section>
 <section class="card"><details id="earlierSteps" open><summary>① 監視室JSONを読込　② 要約室へ依頼</summary><div class="row">
 <label class="file primary">監視室JSON<input type="file" id="watchFile" accept=".json,application/json" aria-label="監視室JSONを選ぶ"></label>
@@ -74,7 +74,7 @@ details p{font-size:.88rem;padding:.25rem 0}[hidden]{display:none!important}foot
 </main><script>const BPC=(()=>{
 'use strict';
 const GROUPS={process_28:28,audit_14:14,additional_audit_7:7};
-const ROOM='競艇データ分析・要約室 v2.7', APP='BOAT PROCESS CONTROL｜工程実行管理室', VERSION='0.2.10', CASE='20261208-18-11';
+const ROOM='競艇データ分析・要約室 v2.7', APP='BOAT PROCESS CONTROL｜工程実行管理室', VERSION='0.2.11', CASE='20261208-18-11';
 const WATCH='boat-data-watch-handoff/1.0',CAT='boat-process-control-catalog/1.0', REC='boat-process-control-execution/1.0', OUT='boat-process-control-handoff/1.0',BACK='boat-process-control-backup/1.0';
 const statuses=['未実施','実施中','実施済み','再調査必要','実施不能','対象外'], coverage=['完備','一部不足','未取得'], review=['確認済み','一部確認','参考候補','未確認','矛盾あり','取得不能','対象外','未着手'], time=['締切前利用確認済み','締切前利用未確認','事後検証専用'];
 const venues=['桐生','戸田','江戸川','平和島','多摩川','浜名湖','蒲郡','常滑','津','三国','びわこ','住之江','尼崎','鳴門','丸亀','児島','宮島','徳山','下関','若松','芦屋','福岡','唐津','大村'];
@@ -485,7 +485,7 @@ function oddsCheck(s){
   const hold=['hold','held','pending_hold','保留'].includes(row.review_state)||row.classification==='保留';
   if(hold)held.push(key);
   if(typeof row.source_display==='string'&&row.source_display!==''){
-   const ok=['2.2.32','2.2.33'].includes(s.doc.app_version)&&['0','0.0'].includes(row.source_display)&&row.odds===null&&row.source_display_verified===false&&row.image_verified===false&&row.usable_as_confirmed_odds===false&&row.classification===row.source_display+'表示（OCR・倍率対象外）'&&!hold&&!row.image_format_mismatch&&!row.ocr_tile_ambiguous;
+   const ok=['2.2.32','2.2.33','2.2.34','2.2.35'].includes(s.doc.app_version)&&['0','0.0'].includes(row.source_display)&&row.odds===null&&row.source_display_verified===false&&row.image_verified===false&&row.usable_as_confirmed_odds===false&&row.classification===row.source_display+'表示（OCR・倍率対象外）'&&!hold&&!row.image_format_mismatch&&!row.ocr_tile_ambiguous;
    if(ok)zero.push({key,visual_checked:false});
    else {zero_conflicts.push(key);unread.push(key);}
   }else if(typeof row.odds==='number'&&Number.isFinite(row.odds)&&row.odds>=1&&row.odds<=Number.MAX_SAFE_INTEGER){
